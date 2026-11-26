@@ -11,10 +11,10 @@ from sincal.web.server import Server
 from sincal.web.services import Services
 
 
-def plan(revision='a', changed=True):
+def plan(revision='a', changed=True, pending=False):
     entry = ResourceEntry('lisps/PURGEALL.lsp', 'c' * 40, 100)
     return ResourceUpdatePlan(revision * 40, (entry,), (entry,) if changed else (), (), False,
-                              source_commit=revision * 40)
+                              source_commit=revision * 40, cad_activation_pending=pending)
 
 
 @pytest.fixture
@@ -46,6 +46,23 @@ def test_background_remembers_plan_revision_not_earlier_manifest(service):
     with patch('sincal.resources.distribution_manifest_revision', return_value='a' * 40), \
             patch('sincal.resources.check_resource_updates', return_value=plan('b')):
         assert service.resource_status()['source_commit'] == 'b' * 40
+
+
+def test_pending_activation_is_reported_separately_and_can_be_retried(service):
+    pending = plan(changed=False, pending=True)
+    with patch('sincal.resources.distribution_manifest_revision', return_value='a' * 40), \
+            patch('sincal.resources.check_resource_updates', return_value=pending):
+        status = service.resource_status()
+        assert status['changed'] == 0
+        assert status['cad_activation_pending'] is True
+        key = service.sync_check(Mock(), {})['plan']
+        with patch('sincal.resources.apply_resource_updates',
+                   return_value=ResourceSyncResult((), (), pending.tree_sha)) as apply, \
+                patch('sincal.resources.materialize_cad_resources') as activate:
+            assert service.sync_apply(Mock(), {'plan': key})['updated'] == ()
+            apply.assert_called_once_with(pending)
+            activate.assert_called_once_with()
+        assert service.resource_status_cache is None
 
 
 def test_changed_local_state_invalidates_cached_pending_count(service):

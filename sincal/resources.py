@@ -54,10 +54,11 @@ class ResourceUpdatePlan:
     removed: tuple[str, ...]
     initial: bool
     source_commit: str = ""
+    cad_activation_pending: bool = False
 
     @property
     def has_changes(self) -> bool:
-        return bool(self.changed or self.removed)
+        return bool(self.changed or self.removed or self.cad_activation_pending)
 
 
 @dataclass(frozen=True)
@@ -361,8 +362,10 @@ def check_resource_updates(session=None) -> ResourceUpdatePlan:
     for entry in entries:
         if _is_lazy_resource(entry.path) and not _effective_resource_exists(entry):
             continue
+        # An interrupted loader/native-plugin activation is not evidence that
+        # every resource changed. Compare each CAD copy against the publication.
         cad_outdated = (integrated and entry.path.startswith(CAD_RESOURCE_PREFIXES)
-                        and (activation_pending or not _file_matches(entry, ruta_cad_usuario(*entry.path.split("/")))))
+                        and not _file_matches(entry, ruta_cad_usuario(*entry.path.split("/"))))
         if not _effective_file_matches(entry, previous_resources) or cad_outdated:
             changed.append(entry)
     removed = sorted(set(previous_resources) - paths)
@@ -377,6 +380,7 @@ def check_resource_updates(session=None) -> ResourceUpdatePlan:
         removed=tuple(removed),
         initial=not bool(state),
         source_commit=_tree_source_commit(payload, publication_commit, client),
+        cad_activation_pending=activation_pending,
     )
 
 
@@ -540,7 +544,14 @@ def materialize_revision_grip() -> tuple[str, ...]:
                     continue
         except FileNotFoundError:
             pass
-        _atomic_write(target, data)
+        try:
+            _atomic_write(target, data)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"No se pudo activar {name}: Windows denegó el reemplazo de la DLL. "
+                "Cierra AutoCAD y ZWCAD y vuelve a preparar la integración CAD. "
+                "Los recursos ya verificados se conservan y no necesitan descargarse otra vez."
+            ) from exc
         copied.append(name)
     return tuple(copied)
 

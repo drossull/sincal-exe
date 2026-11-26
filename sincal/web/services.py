@@ -203,6 +203,7 @@ class Services:
             'available': True, 'source_commit': plan.source_commit,
             'tree_sha': plan.tree_sha, 'changed': len(plan.changed),
             'removed': len(plan.removed),
+            'cad_activation_pending': plan.cad_activation_pending,
         }
         self.resource_state_signature = self._resource_state_signature()
         self.resource_status_checked = time.monotonic()

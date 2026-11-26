@@ -353,8 +353,8 @@ class ResourceSyncTests(unittest.TestCase):
 
         repair = resource_sync.check_resource_updates(session=session)
         self.assertTrue(repair.has_changes)
-        self.assertTrue(all(entry.path.startswith(resource_sync.CAD_RESOURCE_PREFIXES)
-                            for entry in repair.changed))
+        self.assertTrue(repair.cad_activation_pending)
+        self.assertEqual(repair.changed, ())
         session.calls.clear()
         resource_sync.apply_resource_updates(repair, session=session)
         self.assertEqual(session.calls, [])
@@ -363,6 +363,50 @@ class ResourceSyncTests(unittest.TestCase):
         for name in ("acaddoc.lsp", "zwcaddoc.lsp"):
             with open(self._cad_path(name), encoding="utf-8") as saved:
                 self.assertIn("/lisps/SINCAL.lsp", saved.read())
+
+    def test_interrupted_activation_only_lists_genuinely_stale_files(self):
+        path = "lisps/SINCAL.lsp"
+        with open(self._cad_path(*path.split('/')), 'wb') as target:
+            target.write(b'; outdated CAD copy')
+        resource_sync._atomic_write(resource_sync._cad_activation_pending_path(), b'pending')
+        plan = resource_sync.check_resource_updates(session=FakeSession(self._tree()))
+        self.assertTrue(plan.cad_activation_pending)
+        self.assertEqual([entry.path for entry in plan.changed], [path])
+
+    def test_locked_native_dll_does_not_mark_current_resources_as_changed(self):
+        name = 'Sincal.RevisionGrip.AutoCAD.R25.1.dll'
+        self._write_installed('native/revision-grip/' + name, b'MZ new DLL')
+        destination = self._cad_path(name)
+        with open(destination, 'wb') as target:
+            target.write(b'MZ old loaded DLL')
+        session = FakeSession(self._tree())
+        original_replace = os.replace
+
+        def replace(source, target):
+            if target == destination:
+                raise PermissionError('DLL loaded in CAD')
+            return original_replace(source, target)
+
+        with patch.object(resource_sync.os, 'replace', side_effect=replace):
+            with self.assertRaisesRegex(PermissionError, 'Cierra AutoCAD y ZWCAD'):
+                resource_sync.materialize_cad_resources()
+        self.assertTrue(os.path.isfile(resource_sync._cad_activation_pending_path()))
+        with open(destination, 'rb') as original:
+            self.assertEqual(original.read(), b'MZ old loaded DLL')
+        self.assertFalse(any(name.startswith('.sincal-') and name.endswith('.tmp')
+                             for name in os.listdir(self.cad)))
+        repair = resource_sync.check_resource_updates(session=session)
+        self.assertEqual(repair.changed, ())
+        self.assertTrue(repair.cad_activation_pending)
+        self.assertTrue(repair.has_changes)
+        session.calls.clear()
+        resource_sync.apply_resource_updates(repair, session=session)
+        self.assertEqual(session.calls, [])
+        self.assertEqual(resource_sync.materialize_cad_resources(), (name,))
+        self.assertFalse(os.path.exists(resource_sync._cad_activation_pending_path()))
+        self.assertFalse(resource_sync.check_resource_updates(session=session).has_changes)
+        with open(destination, 'rb') as updated:
+            self.assertEqual(updated.read(), b'MZ new DLL')
 
     def test_does_not_normalize_downloaded_or_binary_bytes(self):
         for path, data in (("lisps/REMOTE.lsp", b"(princ)\n"),
