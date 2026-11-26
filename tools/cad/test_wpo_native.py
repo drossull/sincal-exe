@@ -7,7 +7,7 @@ import tempfile
 import time
 
 
-def run_com(progid, root, report):
+def run_com(progid, root, report, drawing=None):
     import win32api
     import win32com.client
     import win32con
@@ -23,8 +23,8 @@ def run_com(progid, root, report):
     handle = win32api.OpenProcess(win32con.PROCESS_TERMINATE | win32con.SYNCHRONIZE, False, pid)
     try:
         retry(lambda: setattr(app, 'Visible', False))
-        doc = retry(lambda: app.Documents.Add(), 60)
-        send(doc, f'(setq WPOT:report {lisp_string(report)})\n'
+        doc = retry(lambda: app.Documents.Open(str(drawing)) if drawing else app.Documents.Add(), 60)
+        send(doc, f'(setq WPOT:report {lisp_string(report)} WPOT:reference {"T" if drawing else "nil"})\n'
              f'(load {lisp_string(root / "lisps/WPO.lsp")})\n'
              f'(load {lisp_string(root / "tests/cad/wpo_regression.lsp")})\n')
         send(doc, '(WPOT:CommandPrepare)\n')
@@ -46,23 +46,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', default=r'C:\Program Files\Autodesk\AutoCAD 2027\accoreconsole.exe')
     parser.add_argument('--progid', help='Owned full CAD instance; also verifies UNDO outside SCRIPT')
+    parser.add_argument('--drawing', type=Path, help='Read-only reference copied to a disposable test DWG')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     folder = Path(tempfile.mkdtemp(prefix='sincal-wpo-test-'))
     report = folder / 'report.txt'
+    drawing = None
+    if args.drawing:
+        drawing = folder / 'WPO_REFERENCE.dwg'
+        shutil.copy2(args.drawing, drawing)
     print(f'Report: {report}', flush=True)
     if args.progid:
-        return run_com(args.progid, root, report)
+        return run_com(args.progid, root, report, drawing)
     script = folder / 'run.scr'
-    source = (f'(setq WPOT:report "{report.as_posix()}")\n'
+    source = (f'(setq WPOT:report "{report.as_posix()}" WPOT:reference {"T" if drawing else "nil"})\n'
               f'(load "{(root / "lisps/WPO.lsp").as_posix()}")\n'
               f'(load "{(root / "tests/cad/wpo_regression.lsp").as_posix()}")\n')
     source += '(WPOT:CommandPrepare)\n(progn (c:WPO) (WPOT:CommandCheck))\n(command "_.U")\n(WPOT:Finish)\n'
     zwcad = Path(args.engine).name.lower() == 'zwcad.exe'
     if zwcad:
-        drawing = folder / 'WPO_TEST.dwg'
-        template = Path(args.engine).parent / 'UserDataCache/en-US/Template/zwcadiso.dwt'
-        shutil.copy2(template, drawing)
+        if not drawing:
+            drawing = folder / 'WPO_TEST.dwg'
+            template = Path(args.engine).parent / 'UserDataCache/en-US/Template/zwcadiso.dwt'
+            shutil.copy2(template, drawing)
         # Guard against single-instance forwarding to a user's document.
         guard = ('(= (strcase (vl-string-translate "\\\\" "/" '
                  '(strcat (getvar "DWGPREFIX") (getvar "DWGNAME")))) '
@@ -73,6 +79,8 @@ def main():
         # Core Console keeps a SCRIPT undo group open. Full CAD is checked via COM.
         source = source.replace('(command "_.U")', '(setq WPOT:skipUndo T)')
         command = [args.engine, '/s', str(script), '/l', 'en-US']
+        if drawing:
+            command += ['/i', str(drawing)]
     if not zwcad:
         source += '_QUIT\n_Yes\n'
     script.write_text(source, encoding='ascii')

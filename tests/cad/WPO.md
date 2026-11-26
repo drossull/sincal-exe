@@ -13,10 +13,19 @@ mask boundary coordinates in WCS; survey coordinates, rotated UCS, elevation,
 tilted planes, paper space; rejection of open, degenerate and crossing contours;
 preselection, CMDECHO restoration and a single UNDO.
 
-WPO keeps the original above a new foreground mask. It does not edit the source
-geometry or change WIPEOUTFRAME. Curves are polygonal approximations at no more
-than 2 degrees of curve parameter per segment; wide polylines use their centerline.
-There is no associative link. Blocks/splines/3D or fitted polylines are unsupported.
+WPO constructs a convex envelope of selected LINE, ARC, CIRCLE, ELLIPSE and 2D
+polyline entities, including open and disconnected objects. Text, dimensions,
+blocks, hatches, viewports and existing wipeouts do not contribute to the outline.
+Selected originals remain above the mask. No block is exploded or traversed.
+Curve tangents at most 2 parameter degrees apart bound curves from outside;
+wide polylines use their centerline. No associative link is created. Geometry
+must lie in a plane parallel to the current UCS XY plane.
+
+`--drawing path/to/reference.dwg` copies a reference into the temporary fixture.
+Verified against a private export of PLANTA GRAL BARRANCON: 550 entities,
+446 accepted geometry entities, 104 excluded. The export and original DWG
+are not committed. Tests also cover disconnected lines, open polylines,
+exclusion of distant annotations/blocks, and coverage between curve samples.
 
 Verified in AutoCAD 2027 (full CAD and geometry in Core Console) and ZWCAD 2026.
 AutoCAD 2025 is not installed on the test machine; it has not been verified there.
