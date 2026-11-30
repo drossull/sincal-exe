@@ -15,7 +15,7 @@
   (setq prop (SNB:Prop ref name))
   (if (not prop) (progn (SNB:Log (strcat "ERROR missing property " name)) (exit)))
   (vla-put-Value prop (vlax-make-variant value (vlax-variant-type (vla-get-Value prop)))))
-(defun SNB:Value (ref) (vla-get-TextString (SNB:Attr ref "NIVEL")))
+(defun SNB:Value (ref) (vl-string-trim " " (vla-get-TextString (SNB:Attr ref "NIVEL"))))
 (defun SNB:Base (ref value) (vla-put-TextString (SNB:Attr ref "BASE") value))
 (defun SNB:Evaluate (ref)
   (command "_.UPDATEFIELD" (vlax-vla-object->ename ref) "")
