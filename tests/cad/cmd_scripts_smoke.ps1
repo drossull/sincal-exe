@@ -108,7 +108,7 @@ _Y
     Invoke-TestCore $drawing $verifyScript (Join-Path $caseDir 'verify.log')
     $result = Get-Content -LiteralPath (Join-Path $caseDir 'result.txt')
     if ($result -notcontains 'LINE=yes') { throw "Lost geometry: $name" }
-    if ($name -eq 'PURGEALL' -and ($result -notcontains 'UNUSED=no' -or
+    if ($name -eq 'PURGEALL' -and ($result -notcontains 'UNUSED=yes' -or
         $result -notcontains 'CURRENT_EXISTS=yes' -or $result -notcontains 'CURRENT=SINCAL_TEST_CURRENT')) {
         throw "Purge scale verification failed: $caseDir"
     }

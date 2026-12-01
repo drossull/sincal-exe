@@ -40,18 +40,13 @@ _.-PURGE
 _R
 *
 _N
-_.-SCALELISTEDIT
-_Delete
-*
-_Exit
 _.QSAVE
 _.QUIT
 _Y
 
 "@
 
-# Una respuesta por linea: los nombres de escala admiten espacios y CAD
-# interpretaria '* _Exit' como un solo nombre, dejando abierto el comando.
+# Conservar las escalas del DWG; la limpieza general no edita su lista.
 try {
     # Guardado estricto en ASCII para evitar el BOM que rompe accoreconsole.
     Set-Content -LiteralPath $scriptPath -Value $scrContent -Encoding Ascii

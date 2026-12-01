@@ -46,7 +46,7 @@
     ("PLOTYA" "Genera un PDF junto al DWG con su mismo nombre y la configuracion de trazado actual." "lisps/PLOTYA.lsp")
     ("PND" "Muestra la pendiente XY absoluta entre los extremos de una linea o polilinea." "lisps/PND.lsp")
     ("PNDMAKE" "Rota un objeto completo a una pendiente porcentual en el plano XY del UCS." "lisps/PNDMAKE.lsp")
-    ("PURGEALL" "Purga elementos y aplicaciones sin uso; elimina escalas no utilizadas." "lisps/PURGEALL.lsp")
+    ("PURGEALL" "Purga elementos y aplicaciones sin uso; conserva todas las escalas." "lisps/PURGEALL.lsp")
     ("REASIGNAR-MARCA" "Vincula nuevamente una marca a la fila elegida de una tabla." "lisps/MARCAS-SC.lsp")
     ("REPARAR-PROPS" "Elimina propiedades personalizadas duplicadas, conserva valores y guarda el DWG." "lisps/SINCAL_PROPS.lsp")
     ("REV-EDIT" "Abre el editor de revisiones de la vineta; conserva Fields y permite aplicar a DWG abiertos seleccionados, sin guardar." "lisps/REV-EDIT.lsp")

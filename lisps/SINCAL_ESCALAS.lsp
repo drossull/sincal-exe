@@ -2,21 +2,46 @@
 ;;; COMANDO: SINCAL-ESCALAS
 ;;; Crea escalas de dibujo estandarizadas para planos trabajados en METROS
 ;;; =========================================================================
-(defun c:SINCAL-ESCALAS (/ SINCAL:CrearEscala listaEscalas)
+(defun c:SINCAL-ESCALAS (/ *error* SINCAL:CrearEscala SINCAL:ExisteEscala listaEscalas old-cmdecho esc)
   (vl-load-com)
+  (setq old-cmdecho (getvar "CMDECHO"))
+  (defun *error* (message)
+    (setvar "CMDECHO" old-cmdecho)
+    (if message (princ (strcat "\nSINCAL-ESCALAS: " message)))
+    (princ))
   (setvar "CMDECHO" 0)
 
-  ;; Función auxiliar para crear una escala de forma segura y sin bugs
-  (defun SINCAL:CrearEscala (nombre proporcion)
-    ;; 1. Intentamos borrarla primero por si ya existe (evita el error de "Redefinir")
-    (vl-catch-all-apply 'vl-cmdf (list "_.-SCALELISTEDIT" "_Delete" nombre "_Exit"))
-    ;; 2. La agregamos limpiamente con la proporción matemática correcta
-    (vl-cmdf "_.-SCALELISTEDIT" "_Add" nombre proporcion "_Exit")
-  )
+  (defun SINCAL:ExisteEscala (nombre / item data found)
+    (foreach item (dictsearch (namedobjdict) "ACAD_SCALELIST")
+      (if (= (car item) 350)
+        (progn
+          (setq data (entget (cdr item)))
+          (if (= (strcase (cdr (assoc 300 data))) (strcase nombre)) (setq found T)))))
+    found)
 
-  ;; Lista maestra de escalas SINCAL (Nombre . Proporción Papel:Dibujo)
-  ;; MATEMÁTICA: Como el Layout (papel) se imprime en mm y el Model en metros,
-  ;; 1000 mm de papel equivalen a X metros del modelo real.
+  (defun SINCAL:CrearEscala (nombre proporcion / dict key index pos en result)
+    ;; SCALELISTEDIT puede recrear otros registros sin uso incluso con Add.
+    ;; Anadir solo el registro ausente, sin reconstruir la lista del dibujo.
+    (if (not (SINCAL:ExisteEscala nombre))
+      (progn
+        (setq dict (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_SCALELIST"))))
+        (if (not dict)
+          (setq dict (dictadd (namedobjdict) "ACAD_SCALELIST"
+            (entmakex '((0 . "DICTIONARY") (100 . "AcDbDictionary") (280 . 0) (281 . 1))))))
+        (setq index 0 key "SINCAL_SCALE_0" pos (vl-string-search ":" proporcion))
+        (while (dictsearch dict key)
+          (setq index (1+ index) key (strcat "SINCAL_SCALE_" (itoa index))))
+        (setq en (entmakex (list '(0 . "SCALE") '(100 . "AcDbScale") '(70 . 0)
+          (cons 300 nombre) (cons 140 (atof (substr proporcion 1 pos)))
+          (cons 141 (atof (substr proporcion (+ pos 2)))) '(290 . 0))))
+        (if en (setq result (vl-catch-all-apply 'dictadd (list dict key en))))
+        (if (or (not en) (vl-catch-all-error-p result) (not result))
+          (progn
+            ;; Solo deshacer nuestra creacion fallida, nunca un registro previo.
+            (if en (entdel en))
+            (princ (strcat "\n[SINCAL] No se pudo crear la escala " nombre ".")))))))
+
+  ;; Proporcion Papel:Dibujo para un modelo trabajado en metros.
   (setq listaEscalas
     '(
       ("1:5 (m)"   . "1000:5")
@@ -38,11 +63,11 @@
   ;; Bucle de inyección
   (foreach esc listaEscalas
     (SINCAL:CrearEscala (car esc) (cdr esc))
-    (princ (strcat "\n[+] Escala inyectada: " (car esc)))
+    (princ (strcat "\n[+] Escala disponible: " (car esc)))
   )
 
-  (setvar "CMDECHO" 1)
-  (princ "\n[SINCAL] Escalas generadas correctamente. Ya puedes asignarlas en tus Viewports.")
+  (setvar "CMDECHO" old-cmdecho)
+  (princ "\n[SINCAL] Escalas disponibles; las existentes no se modificaron. Ya puedes asignarlas en tus Viewports.")
   (princ)
 )
 

@@ -10,10 +10,6 @@ _.-PURGE
 _A
 *
 _N
-_.-SCALELISTEDIT
-_Delete
-*
-_Exit
 (setvar "WIPEOUTFRAME" 0)
 _.QSAVE
 _.QUIT

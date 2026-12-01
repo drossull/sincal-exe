@@ -19,8 +19,8 @@ Estas pruebas no certifican la reconstrucción de cualquier plano: se debe revis
 temporal único y conserva allí los dibujos y registros; no usa planos de trabajo.
 Recibe `-EnginePath` (accoreconsole.exe) y `-TemplatePath` (por ejemplo acadiso.dwt).
 
-Comprueba por reapertura del DWG: geometría conservada, escalas sin uso eliminadas
-por PURGEALL y escala actual conservada, bloqueo de ventanas por BV, eliminación
+Comprueba por reapertura del DWG: geometría conservada, todas las escalas conservadas
+por PURGEALL, incluida la escala actual, bloqueo de ventanas por BV, eliminación
 de Layout2 por DL2, dispositivo/papel A1 y existencia de PDF. La ejecución termina
 con error si falla algún caso: salir con código cero no demuestra por sí solo que
 el script haya aplicado sus cambios.
@@ -34,8 +34,8 @@ Revisión del 30-09-2026 en AutoCAD Core Console 2025:
   el lanzador detecta y comunica el fallo. Pendiente de corrección específica.
 - ZWCAD: no ejecutado en esta revisión.
 
-La corrección de PURGEALL separa las respuestas de SCALELISTEDIT mediante saltos
-de línea. El controlador compartido utiliza `System.Diagnostics.Process` para
+PURGEALL ya no ejecuta SCALELISTEDIT: conserva también las escalas sin uso.
+El controlador compartido utiliza `System.Diagnostics.Process` para
 evitar el `ExitCode` nulo que se reprodujo con `Start-Process -NoNewWindow` en
 Windows PowerShell 5.1.
 
@@ -44,3 +44,29 @@ una copia temporal de `acadiso.dwt`. El `.log` conserva salida UTF-16LE decodifi
 comandos, código de salida y resumen. `tests/test_script_logs.py` prueba con un
 ejecutable simulado la lectura concurrente stdout/stderr, fallo con código 7,
 timeout, retención por edad/cantidad y preservación de archivos ajenos/activos.
+
+
+## Integridad del registro de escalas
+
+`python tools/cad/test_scale_registry_native.py --progid AutoCAD.Application.26`
+(o `ZWCAD.Application.2026`) crea una sesión oculta propia y la cierra al terminar,
+con límite de tiempo. No usa dibujos del usuario. Comprueba ejecuciones repetidas
+de PURGEALL, SINCAL-ESCALAS y la función de escalas del arranque: conserva identidad
+y proporciones de registros usados, inactivos, personalizados y sin uso; conserva
+geometría y todos los contextos de bloques, cotas y MLEADER; añade escalas ausentes.
+
+La investigación del 01-12-2026 encontró borrado global en las tres entradas de
+PURGEALL, borrado/recreación en SINCAL-ESCALAS y redefinición al abrir el dibujo.
+Se eliminaron esos recorridos. En AutoCAD 2027 también se reprodujo que
+`-SCALELISTEDIT Add` recrea otros registros sin uso: mantenían sus nombres, pero
+cambiaban sus handles. Por eso los creadores añaden únicamente un nuevo objeto
+SCALE al diccionario, sin invocar SCALELISTEDIT ni editar registros existentes.
+Las pruebas verifican que CAD acepta la nueva escala con CANNOSCALE y MLEADER.
+No se reprodujo la pérdida de registros usados en objetos sanos; por tanto no
+se atribuye con certeza el daño histórico del dibujo a una ejecución concreta.
+
+Validado el 01-12-2026 en AutoCAD 2027 y ZWCAD 2026. Las tres entradas PURGEALL
+conservan el registro. Las variantes por lotes prueban el cuerpo real anterior a
+QSAVE/QUIT para poder comparar en la misma sesión; no prueban aquí el lanzador
+completo. La comprobación general de documentación tiene un fallo previo ajeno
+a este cambio: WPO existe en tutoriales.json pero falta en su lista de prueba.

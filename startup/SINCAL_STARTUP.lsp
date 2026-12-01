@@ -110,13 +110,13 @@
 )
 
 ;;; =========================================================================
-;;; 3. INYECCIÓN DE ESCALAS EN METROS (Anti-Bug "Is Referenced")
+;;; 3. CREACIÓN DE ESCALAS AUSENTES (CONSERVA LAS EXISTENTES)
 ;;; =========================================================================
-(defun SINCAL:GenerarEscalas (/ SINCAL:ExisteEscala SINCAL:CrearEscala listaEscalas origCmdEcho)
+(defun SINCAL:GenerarEscalas (/ SINCAL:ExisteEscala SINCAL:CrearEscala listaEscalas origCmdEcho esc)
   (setq origCmdEcho (getvar "CMDECHO"))
   (setvar "CMDECHO" 0)
 
-  (defun SINCAL:ExisteEscala (nombre / dict exists entdata)
+  (defun SINCAL:ExisteEscala (nombre / dict exists entdata item)
     (setq exists nil)
     (if (setq dict (dictsearch (namedobjdict) "ACAD_SCALELIST"))
       (foreach item dict
@@ -133,12 +133,27 @@
     exists
   )
 
-  (defun SINCAL:CrearEscala (nombre proporcion)
-    (if (SINCAL:ExisteEscala nombre)
-      (vl-catch-all-apply 'vl-cmdf (list "_.-SCALELISTEDIT" "_Add" nombre "_Y" proporcion "_Exit"))
-      (vl-catch-all-apply 'vl-cmdf (list "_.-SCALELISTEDIT" "_Add" nombre proporcion "_Exit"))
-    )
-  )
+  (defun SINCAL:CrearEscala (nombre proporcion / dict key index pos en result)
+    ;; SCALELISTEDIT puede recrear otros registros sin uso incluso con Add.
+    ;; Anadir solo el registro ausente, sin reconstruir la lista del dibujo.
+    (if (not (SINCAL:ExisteEscala nombre))
+      (progn
+        (setq dict (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_SCALELIST"))))
+        (if (not dict)
+          (setq dict (dictadd (namedobjdict) "ACAD_SCALELIST"
+            (entmakex '((0 . "DICTIONARY") (100 . "AcDbDictionary") (280 . 0) (281 . 1))))))
+        (setq index 0 key "SINCAL_SCALE_0" pos (vl-string-search ":" proporcion))
+        (while (dictsearch dict key)
+          (setq index (1+ index) key (strcat "SINCAL_SCALE_" (itoa index))))
+        (setq en (entmakex (list '(0 . "SCALE") '(100 . "AcDbScale") '(70 . 0)
+          (cons 300 nombre) (cons 140 (atof (substr proporcion 1 pos)))
+          (cons 141 (atof (substr proporcion (+ pos 2)))) '(290 . 0))))
+        (if en (setq result (vl-catch-all-apply 'dictadd (list dict key en))))
+        (if (or (not en) (vl-catch-all-error-p result) (not result))
+          (progn
+            ;; Solo deshacer nuestra creacion fallida, nunca un registro previo.
+            (if en (entdel en))
+            (princ (strcat "\n[SINCAL] No se pudo crear la escala " nombre ".")))))))
 
   (setq listaEscalas
     '(
@@ -160,9 +175,6 @@
     (SINCAL:CrearEscala (car esc) (cdr esc))
   )
   
-  (command) 
-  (command)
-
   (setvar "CMDECHO" origCmdEcho)
   (princ)
 )
