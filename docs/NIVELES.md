@@ -18,6 +18,12 @@ dentro de la etiqueta `NIVEL`. Así comparte su estilo, alineación, escala
 anotativa y acciones dinámicas, sin un segundo texto que pueda separarse.
 Cada inserción y copia tiene su propio prefijo.
 
+La etiqueta usa justificación `Middle` (centro geométrico). Así los flips
+mantienen el texto legible y reflejan su centro sin depender del ancho del
+prefijo ni de la cota evaluada. Conserva el campo de texto de una sola línea.
+Para corregir inserciones que ya tienen `PREFIJO`, ejecutar `UPDATEBLOCK` y
+después `ATTSYNC` para `NIVEL` o `NIVEL_MM`; finalmente, `REGEN`.
+
 Actualizar los recursos CAD de SINCAL e importar/redefinir el bloque desde el
 master actualizado. Las inserciones nuevas incluyen el atributo. Las existentes
 conservan sus valores y campos al usar `UPDATEBLOCK`: no reciben automáticamente

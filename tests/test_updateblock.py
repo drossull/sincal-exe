@@ -11,7 +11,8 @@ class UpdateBlockTests(unittest.TestCase):
         for relative in ('lisps/UPDATEBLOCK.lsp', 'tests/cad/updateblock_regression.lsp',
                          'tests/cad/nivel_base_regression.lsp',
                          'tests/cad/nivel_prefix_regression.lsp',
-                         'tools/cad/add_nivel_prefix.lsp'):
+                         'tools/cad/add_nivel_prefix.lsp',
+                         'tools/cad/fix_nivel_flip_text.lsp'):
             balanced_lisp((ROOT / relative).read_text(encoding='utf-8'))
 
     def test_distribution_and_eager_loading(self):
