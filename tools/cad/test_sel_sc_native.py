@@ -54,6 +54,7 @@ def main():
         phase('_.U\n(DEAT:UndoCheck)\n', 'UNDO DONE')
         phase('(DEAT:CleanAlternate)\n', 'ALTERNATE DONE')
         phase('_.U\n(DEAT:UndoCheck)\n', 'UNDO DONE')
+        phase('(DEAT:MLeader)\n', 'MLEADER DONE')
         phase('(DEAT:Failure)\n', 'DONE failures=')
         content = report.read_text(errors='replace')
         print(content)

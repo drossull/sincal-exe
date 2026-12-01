@@ -62,6 +62,15 @@
 (defun DEA:MismasEscalas (a b)
   (and (= (length a) (length b)) (vl-every '(lambda (s) (member s b)) a)))
 
+(defun DEA:BaseMLeaderValida (en / contexts)
+  ;; Una unica representacion sin base se observo duplicando MOVE en AutoCAD.
+  ;; La geometria puede ser identica: verificar tambien el indicador de base.
+  ;; Solo lectura; nunca parchear estos diccionarios mediante ENTMOD.
+  (or (/= (cdr (assoc 0 (entget en))) "MULTILEADER")
+      (and (setq contexts (DEA:Contextos en))
+           (= (length contexts) 1)
+           (equal (cdr (assoc 290 (cdar contexts))) 1))))
+
 (defun DEA:Limpiar (registros conservar / DEA:reason result pendientes record en scales
     data espacio omitidos snapshots snapshot echo begun changed esperado escala geometry)
   (setq omitidos 0 espacio (if (= (getvar "CVPORT") 1) (getvar "CTAB") "Model"))
@@ -97,7 +106,9 @@
                                 (equal geometry (DEA:Geometria en conservar) 1e-8)))
                     (DEA:Fail "CAD no conservo las escalas o la geometria esperadas.")))))
             (if (not (equal (DEA:EscalasDeObjeto en) (list conservar)))
-              (DEA:Fail "No se pudo verificar la escala conservada.")))
+              (DEA:Fail "No se pudo verificar la escala conservada."))
+            (if (not (DEA:BaseMLeaderValida en))
+              (DEA:Fail "MLEADER sin representacion predeterminada valida; se revierte la limpieza.")))
           (command-s "_.UNDO" "_End") (setq begun nil)))
       (list T (length pendientes) omitidos)) nil))
   (if begun
