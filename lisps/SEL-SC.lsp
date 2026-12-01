@@ -1,217 +1,140 @@
-;;; ============================================================================
-;;; SEL-SC.LSP
-;;; Comando: SEL-SC
-;;;
-;;; Conserva una única escala anotativa en los objetos seleccionados.
-;;; Compatible con AutoCAD 2025/2027 y ZWCAD 2026 (Windows).
-;;;
-;;; El comando usa -OBJECTSCALE para modificar los objetos: no edita
-;;; directamente los diccionarios internos de datos anotativos.
-;;; ============================================================================
-
+;;; SEL-SC: conserva una escala EXISTENTE; nunca agrega ni recrea representaciones.
+;;; AutoCAD / ZWCAD Windows. Los contextos se leen; solo -OBJECTSCALE los modifica.
 (vl-load-com)
 
-;; Devuelve las escalas anotativas asignadas a una entidad, o nil si no tiene.
-;; Las escalas se obtienen del diccionario de contexto del propio objeto.
-(defun DEA:EscalasDeObjeto (ent / datos dic-externo dic-contexto dic-escalas item escala resultado primero)
-  (if
-    (and
-      (setq datos       (entget ent))
-      (setq dic-externo (cdr (assoc 360 datos)))
-      (setq dic-contexto
-        (dictsearch dic-externo "AcDbContextDataManager")
-      )
-      (setq dic-escalas
-        (dictsearch (cdr (assoc -1 dic-contexto)) "ACDB_ANNOTATIONSCALES")
-      )
-    )
+(defun DEA:Contextos (ent / data ext manager dict item first scale result)
+  (if (and (setq data (entget ent)) (setq ext (cdr (assoc 360 data)))
+           (setq manager (dictsearch ext "AcDbContextDataManager"))
+           (setq dict (dictsearch (cdr (assoc -1 manager)) "ACDB_ANNOTATIONSCALES")))
     (progn
-      (setq dic-escalas (cdr (assoc -1 dic-escalas))
-            primero     T
-      )
-      (while (setq item (dictnext dic-escalas primero))
-        (setq primero NIL)
-        (if
-          (and
-            (assoc 340 item)
-            (setq escala (assoc 300 (entget (cdr (assoc 340 item)))))
-          )
-          (setq resultado (cons (cdr escala) resultado))
-        )
-      )
-      (reverse resultado)
-    )
-  )
-)
+      (setq dict (cdr (assoc -1 dict)) first T)
+      (while (setq item (dictnext dict first))
+        (setq first nil)
+        (if (and (assoc 340 item) (setq scale (entget (cdr (assoc 340 item)))))
+          (setq result (cons (cons (cdr (assoc 300 scale)) item) result))))))
+  (reverse result))
 
-;; Elimina duplicados sin modificar el orden de la lista recibida.
-(defun DEA:Unicos (lista / resultado)
+(defun DEA:EscalasDeObjeto (ent) (mapcar 'car (DEA:Contextos ent)))
+
+(defun DEA:Unicos (lista / resultado elemento)
   (foreach elemento lista
-    (if (not (member elemento resultado))
-      (setq resultado (cons elemento resultado))
-    )
-  )
-  (reverse resultado)
-)
+    (if (not (member elemento resultado)) (setq resultado (cons elemento resultado))))
+  (reverse resultado))
 
-;; Construye un conjunto con los objetos que originalmente tenían una escala.
-(defun DEA:ObjetosConEscala (registros escala / conjunto registro)
-  (setq conjunto (ssadd))
-  (foreach registro registros
-    (if (member escala (cdr registro))
-      (ssadd (car registro) conjunto)
-    )
-  )
-  conjunto
-)
+(defun DEA:Registros (ss / i en scales result)
+  (setq i 0)
+  (if ss (repeat (sslength ss)
+    (setq en (ssname ss i) i (1+ i) scales (DEA:EscalasDeObjeto en))
+    (if scales (setq result (cons (cons en scales) result)))))
+  (reverse result))
 
-;; Ejecuta el comando nativo de manera silenciosa y devuelve T si no falló.
-(defun DEA:AplicarObjectScale (conjunto opcion escala / intento)
-  (setq intento
-    (vl-catch-all-apply
-      'vl-cmdf
-      (list "_.-OBJECTSCALE" conjunto "" opcion escala "")
-    )
-  )
-  (not (vl-catch-all-error-p intento))
-)
-
-;; Solicita una opción válida de la lista mostrada al usuario.
-(defun DEA:ElegirEscala (escalas / indice opcion cancelado)
-  (princ "\nEscalas detectadas en los objetos anotativos seleccionados:")
+(defun DEA:ElegirEscala (escalas / indice opcion cancelado escala)
+  (princ "\nEscalas existentes en los objetos con varias representaciones:")
   (setq indice 1)
   (foreach escala escalas
-    (princ (strcat "\n  " (itoa indice) ". " escala))
-    (setq indice (1+ indice))
-  )
-  (while
-    (and
-      (not cancelado)
-      (or
-        (null opcion)
-        (< opcion 1)
-        (> opcion (length escalas))
-      )
-    )
-    (setq opcion
-      (getint
-        (strcat
-          "\nNúmero de la escala que se conservará [1-"
-          (itoa (length escalas))
-          "] <Cancelar>: "
-        )
-      )
-    )
-    (if (null opcion)
-      (progn
-        (setq cancelado T)
-      )
-    )
-  )
-  (if cancelado
-    (princ "\nOperación cancelada.")
-    (nth (1- opcion) escalas)
-  )
-)
+    (princ (strcat "\n  " (itoa indice) ". " escala)) (setq indice (1+ indice)))
+  (while (and (not cancelado) (or (null opcion) (< opcion 1) (> opcion (length escalas))))
+    (setq opcion (getint (strcat "\nNumero de la escala a conservar [1-"
+      (itoa (length escalas)) "] <Cancelar>: ")))
+    (if (null opcion) (setq cancelado T)))
+  ;; PRINC devuelve su texto, que NO es nil: Enter debe devolver nil explicitamente.
+  (if cancelado (progn (princ "\nOperacion cancelada; no se modificaron objetos.") nil)
+    (nth (1- opcion) escalas)))
 
-(defun c:SEL-SC (/ *error* seleccion indice entidad escalas registros todas escala-conservar escala objetos cambios omitidos)
+(defun DEA:Fail (message) (setq DEA:reason message) (exit))
+
+(defun DEA:Estado (en)
+  (list (entget en '("*")) (DEA:Contextos en)))
+
+(defun DEA:Geometria (en escala / context data)
+  (setq context (cdr (assoc escala (DEA:Contextos en))) data (entget en))
+  ;; El indicador de contexto predeterminado puede cambiar al eliminar otro.
+  ;; Verificar su geometria, no esos indicadores administrativos.
+  (list
+    (vl-remove-if-not '(lambda (p) (or (<= 10 (car p) 59)
+      (<= 110 (car p) 149) (<= 210 (car p) 239))) context)
+    (if (= (cdr (assoc 0 data)) "DIMENSION")
+      (vl-remove-if-not '(lambda (p) (member (car p) '(1 13 14 15 16 42 50 51 52 53 210))) data))))
+
+(defun DEA:BorrarEscala (en escala)
+  (command-s "_.-OBJECTSCALE" (ssadd en) "" "_Delete" escala ""))
+
+(defun DEA:MismasEscalas (a b)
+  (and (= (length a) (length b)) (vl-every '(lambda (s) (member s b)) a)))
+
+(defun DEA:Limpiar (registros conservar / DEA:reason result pendientes record en scales
+    data espacio omitidos snapshots snapshot echo begun changed esperado escala geometry)
+  (setq omitidos 0 espacio (if (= (getvar "CVPORT") 1) (getvar "CTAB") "Model"))
+  (setq result (vl-catch-all-apply
+    '(lambda ()
+      (foreach record registros
+        (setq en (car record) scales (DEA:EscalasDeObjeto en) data (entget en))
+        (if (and conservar (> (length scales) 1) (member conservar scales)
+                 (= (cdr (assoc 410 data)) espacio)
+                 (= 0 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" (cdr (assoc 8 data))))))))
+          (progn
+            (setq pendientes (cons (cons en scales) pendientes)
+                  snapshots (cons (cons en (DEA:Estado en)) snapshots)))
+          (setq omitidos (1+ omitidos))))
+      (if pendientes
+        (progn
+          ;; No cerrar un grupo UNDO ajeno ni trabajar sin posibilidad de revertir.
+          (if (or (/= 1 (logand 3 (getvar "UNDOCTL"))) (/= 0 (logand 8 (getvar "UNDOCTL"))))
+            (DEA:Fail "Se necesita UNDO habilitado en modo completo y sin otro grupo abierto."))
+          (setq echo (getvar "CMDECHO")) (setvar "CMDECHO" 0)
+          (command-s "_.UNDO" "_Begin") (setq begun T)
+          (foreach record (reverse pendientes)
+            (setq en (car record) esperado (cdr record) geometry (DEA:Geometria en conservar))
+            (foreach escala (cdr record)
+              (if (/= escala conservar)
+                (progn
+                  ;; Comprobar que la representacion elegida sigue existiendo ANTES de borrar.
+                  (if (not (DEA:MismasEscalas esperado (DEA:EscalasDeObjeto en)))
+                    (DEA:Fail "Las escalas cambiaron durante la operacion."))
+                  (DEA:BorrarEscala en escala)
+                  (setq esperado (vl-remove escala esperado))
+                  (if (not (and (DEA:MismasEscalas esperado (DEA:EscalasDeObjeto en))
+                                (equal geometry (DEA:Geometria en conservar) 1e-8)))
+                    (DEA:Fail "CAD no conservo las escalas o la geometria esperadas.")))))
+            (if (not (equal (DEA:EscalasDeObjeto en) (list conservar)))
+              (DEA:Fail "No se pudo verificar la escala conservada.")))
+          (command-s "_.UNDO" "_End") (setq begun nil)))
+      (list T (length pendientes) omitidos)) nil))
+  (if begun
+    (progn
+      ;; Un comando rechazado puede no haber cambiado nada: no deshacer la accion
+      ;; anterior del usuario si este grupo esta vacio.
+      (setq changed (vl-some '(lambda (s) (not (equal (cdr s) (DEA:Estado (car s))))) snapshots))
+      (command-s "_.UNDO" "_End") (setq begun nil)
+      (if changed (command-s "_.U"))
+      (if (not (vl-every '(lambda (s) (equal (cdr s) (DEA:Estado (car s)))) snapshots))
+        (setq DEA:reason "No se pudo verificar la reversion. Revise las cotas antes de guardar."))))
+  (if echo (setvar "CMDECHO" echo))
+  (if (vl-catch-all-error-p result)
+    (list nil (cond (DEA:reason) ((vl-catch-all-error-message result)))) result))
+
+(defun c:SEL-SC (/ *error* seleccion registros multiples todas conservar result record)
   (defun *error* (mensaje)
-    (if (= 8 (logand 8 (getvar "UNDOCTL")))
-      (vl-cmdf "_.UNDO" "_End")
-    )
-    (if (and mensaje (not (wcmatch (strcase mensaje) "*CANCEL*,*EXIT*,*BREAK*")))
-      (princ (strcat "\nError: " mensaje))
-    )
-    (princ)
-  )
-
-  ;; Aprovecha la preselección; si no existe, pide una selección normal.
+    (if (and mensaje (not (wcmatch (strcase mensaje) "*CANCEL*,*QUIT*,*EXIT*,*BREAK*")))
+      (princ (strcat "\nSEL-SC: " mensaje))) (princ))
   (setq seleccion (ssget "_I"))
   (if (null seleccion)
-    (setq seleccion (ssget "\nSeleccione objetos anotativos: "))
-  )
-
+    (progn (princ "\nSeleccione objetos anotativos: ") (setq seleccion (ssget))))
+  (setq registros (DEA:Registros seleccion)
+        multiples (vl-remove-if-not '(lambda (r) (> (length (cdr r)) 1)) registros))
   (cond
-    ((null seleccion)
-      (princ "\nNo se seleccionaron objetos.")
-    )
+    ((null seleccion) (princ "\nNo se seleccionaron objetos."))
+    ((null multiples) (princ "\nNo hay escalas sobrantes. No se modifico ningun objeto."))
     (T
-      ;; Se registran sólo los objetos que tienen al menos una escala anotativa.
-      (setq indice 0
-            registros NIL
-            todas    NIL
-            omitidos 0
-      )
-      (repeat (sslength seleccion)
-        (setq entidad (ssname seleccion indice)
-              escalas (DEA:EscalasDeObjeto entidad)
-              indice  (1+ indice)
-        )
-        (if escalas
-          (progn
-            (setq registros (cons (cons entidad escalas) registros))
-            (setq todas (append escalas todas))
-          )
-          (setq omitidos (1+ omitidos))
-        )
-      )
-      (setq registros (reverse registros)
-            todas    (vl-sort (DEA:Unicos todas) '(lambda (a b) (< (strcase a) (strcase b))))
-      )
-      (cond
-        ((null registros)
-          (princ "\nNingún objeto seleccionado contiene escalas anotativas modificables.")
-        )
-        (T
-          (setq escala-conservar (DEA:ElegirEscala todas))
-          (if escala-conservar
-            (progn
-              ;; Se agrega primero la escala elegida a todos los objetos válidos.
-              ;; Así ningún objeto queda sin una representación anotativa.
-              (vl-cmdf "_.UNDO" "_Begin")
-              (setq objetos (ssadd))
-              (foreach registro registros (ssadd (car registro) objetos))
-              (setq cambios 0)
-              (if (DEA:AplicarObjectScale objetos "_Add" escala-conservar)
-                (setq cambios (1+ cambios))
-              )
-
-              ;; Cada escala sobrante se borra sólo en los objetos que la tenían.
-              (foreach escala todas
-                (if (/= escala escala-conservar)
-                  (if
-                    (DEA:AplicarObjectScale
-                      (DEA:ObjetosConEscala registros escala)
-                      "_Delete"
-                      escala
-                    )
-                    (setq cambios (1+ cambios))
-                  )
-                )
-              )
-              (vl-cmdf "_.UNDO" "_End")
-              (if (> cambios 0)
-                (princ
-                  (strcat
-                    "\nListo: se conservó la escala \""
-                    escala-conservar
-                    "\" en "
-                    (itoa (length registros))
-                    " objeto(s) anotativo(s)."
-                  )
-                )
-                (princ "\nNo fue posible aplicar los cambios mediante -OBJECTSCALE.")
-              )
-              (if (> omitidos 0)
-                (princ (strcat " Se omitieron " (itoa omitidos) " objeto(s) no anotativos."))
-              )
-            )
-          )
-        )
-      )
-    )
-  )
-  (princ)
-)
-
+      (foreach record multiples (setq todas (append (cdr record) todas)))
+      (setq todas (vl-sort (DEA:Unicos todas) '(lambda (a b) (< (strcase a) (strcase b)))))
+      (princ "\nSolo se limpiaran objetos que YA tengan la escala elegida; los demas quedan intactos.")
+      (if (setq conservar (DEA:ElegirEscala todas))
+        (progn
+          (setq result (DEA:Limpiar registros conservar))
+          (if (car result)
+            (princ (strcat "\nSEL-SC: " (itoa (cadr result)) " objeto(s) verificados con " conservar
+              ". Sin cambios: " (itoa (- (sslength seleccion) (cadr result))) "."))
+            (princ (strcat "\nSEL-SC: operacion no completada. " (cadr result))))))))
+  (princ))
 (princ)

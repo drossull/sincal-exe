@@ -358,7 +358,7 @@
       "titulo": "Conservar una sola escala anotativa",
       "descripcion": "Detecta las escalas anotativas presentes en los objetos seleccionados y conserva la que elijas.",
       "pasos": ["Selecciona objetos anotativos o escríbelos cuando el comando lo solicite.", "Escribe SEL-SC.", "Elige por número la escala que deseas conservar."],
-      "notas": ["La escala elegida se asigna a todos los objetos anotativos válidos antes de quitar las demás.", "Los objetos no anotativos se omiten y la operación queda en un solo Deshacer."],
+      "notas": ["Solo elimina escalas sobrantes en objetos que ya tengan la escala elegida. No añade escalas ni recrea representaciones.", "Los objetos con una sola escala, sin la elegida, no anotativos o en capas bloqueadas quedan intactos. Si no hay escalas sobrantes, no modifica nada.", "Enter o Esc cancela sin cambios. Verifica las escalas resultantes y la geometría de la representación conservada; ante un fallo revierte la operación. Un solo Deshacer restaura las escalas eliminadas.", "Conservar solo una escala puede ocultar los objetos en viewports que necesiten otra. SEL-SC no cambia la escala de la vista ni ANNOALLVISIBLE ni ANNOAUTOSCALE."],
       "tags": ["annotative", "scale", "annotation", "limpiar"]
     },
     "ST0": {
