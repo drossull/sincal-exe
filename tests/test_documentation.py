@@ -15,7 +15,7 @@ class DocumentationTests(unittest.TestCase):
             "SINCAL", "BV", "BTORIENT", "RPUENTE", "TXT-JOIN", "CSV-SC", "CEVIADA", "CPOL", "DEL-VIN", "DIMEL", "DL2",
             "DUP / DUPLICAR", "EXTRIMOUT", "MC", "MPEND", "OF2", "P0", "PLOTYA", "PND", "PNDMAKE",
             "PURGEALL", "VG", "RMLAY", "SEL-SC", "SETUP-A1", "SINCAL-ESCALAS", "ST0",
-            "VRAP", "VPTOGGLE", "LAYORIGIN", "W08", "ZE", "ZET", "ZV", "CUSTOM-PROPS", "COPY-PROPS",
+            "VRAP", "VPTOGGLE", "LAYORIGIN", "W08", "WPO", "ZE", "ZET", "ZV", "CUSTOM-PROPS", "COPY-PROPS",
             "PASTE-PROPS", "REPARAR-PROPS", "REV-EDIT", "PROPS-EDIT", "C-INICIO / C-FIN", "C0 … C9",
             "MARCA-SC", "MARCA-DE", "MARCA-UP", "MARCA-CONFIG", "REASIGNAR-MARCA", "ACTUALIZAR-MARCAS", "REVISAR-MARCAS",
         }
