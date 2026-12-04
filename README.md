@@ -1,6 +1,6 @@
 # SINCAL Suite — Ingeniería y estándares CAD
 
-**SINCAL Suite** es una aplicación para Windows que centraliza estándares de dibujo para AutoCAD/ZWCAD, automatiza el procesamiento de planos y entrega herramientas de apoyo para ingeniería estructural y ubicación geográfica. La versión de producto es 3.0. Esta guía corresponde a la release `v3.0.44`, con interfaz de escritorio web y Pasarela BIM como módulo opcional.
+**SINCAL Suite** es una aplicación para Windows que centraliza estándares de dibujo para AutoCAD/ZWCAD, automatiza el procesamiento de planos y entrega herramientas de apoyo para ingeniería estructural y ubicación geográfica. La versión de producto es 3.0. Esta guía corresponde a la release `v3.0.45`, con interfaz de escritorio web y Pasarela BIM como módulo opcional.
 
 La disponibilidad de los instaladores se confirma en las
 [publicaciones oficiales](https://github.com/drossull/sincal-updates/releases).
@@ -90,7 +90,7 @@ El servidor se limita a loopback: no es apto para publicarlo en Internet.
 ### Validación y compilación
 
 El arranque de escritorio usa `desktop_main.py` y
-`packaging/windows/SINCAL_Web.spec`. La release `v3.0.44` se construye con
+`packaging/windows/SINCAL_Web.spec`. La release `v3.0.45` se construye con
 `tools/build_release.ps1`; la interfaz web es la opción predeterminada.
 `-DesktopWeb` se conserva como parámetro compatible. El pipeline rechaza el
 arranque Tk y verifica el contenido real del EXE antes de firmarlo.
@@ -105,7 +105,7 @@ sus pendientes históricos no sustituyen el resultado de verificación de cada r
 ## Instalación web y distribución
 
 SINCAL Suite se distribuye mediante un instalador web firmado. El archivo
-`Setup_SINCAL_v3.0.43.exe` descarga desde su release pública los paquetes exactos
+`Setup_SINCAL_v3.0.45.exe` descarga desde su release pública los paquetes exactos
 de la aplicación y del plugin AutoCAD, comprueba sus SHA-256 y después los instala.
 El componente **Pasarela BIM** aparece **desmarcado por defecto**: su paquete
 independiente sólo se descarga si se selecciona. También puede instalarse más adelante.
@@ -116,7 +116,7 @@ Para instalar se necesita conexión a Internet y acceso HTTPS a `github.com` y `
 
 ## Primer inicio
 
-1. Descarga y ejecuta el instalador de `v3.0.43` desde su publicación oficial, con SINCAL y CAD cerrados.
+1. Descarga y ejecuta el instalador de `v3.0.45` desde su publicación oficial, con SINCAL y CAD cerrados.
 2. Abre SINCAL; la aplicación comprobará automáticamente si existe una actualización menor de recursos.
 3. Abre **Diagnóstico**, verifica el motor CAD sugerido y cámbialo si necesitas otra versión.
 4. Pulsa **Preparar integración CAD**.
@@ -482,7 +482,7 @@ El tab **Documentación** presenta el manual en el área central y usa el índic
 
 Los cambios en Python, interfaz, plugin .NET o instalador requieren una release completa. Los recursos menores no reemplazan ejecutables.
 
-La corrección del sincronizador también requiere distribuir una nueva release e instalarla una vez en cada equipo: los ejecutables anteriores no reciben esta lógica mediante los LISPs. Después, las nuevas revisiones de recursos se detectan y aplican desde Home sin copiar archivos ni corregir estados a mano. Estas mejoras corresponden al código actual del repositorio; no implican que una release nueva ya esté publicada.
+La corrección del sincronizador también requiere distribuir una nueva release e instalarla una vez en cada equipo: los ejecutables anteriores no reciben esta lógica mediante los LISPs. Después, las nuevas revisiones de recursos se detectan y aplican desde Home sin copiar archivos ni corregir estados a mano. La release `v3.0.45` incorpora una alternativa al consultar recursos: si GitHub responde 429 o agota la cuota de la API, usa el manifiesto público y verifica el SHA-256 y el tamaño de cada archivo antes de instalarlo.
 
 ## Compilar una release de escritorio web
 
@@ -497,7 +497,7 @@ reutiliza aplicación, conectores CAD, integración del Explorador y Pasarela BI
 cuando coinciden sus fuentes, herramientas y hashes de salida. Los archivos
 faltantes o alterados invalidan su comprobante. Las firmas se verifican antes
 de reutilizarlas. Genera los instaladores, el manifiesto y `SHA256SUMS.txt`.
-Los artefactos de `v3.0.43` quedan en `installer_output/v3.0.43/`.
+Los artefactos de `v3.0.45` quedan en `installer_output/v3.0.45/`.
 Reserva una versión nueva y usa un checkout de compilación aislado y estable:
 conservar ese directorio permite reutilizar su caché. Volver a compilar la misma versión sustituye sus
 artefactos locales. Para una compilación local no publicable puede usarse
@@ -524,12 +524,12 @@ ejecuta `python -m pytest tests/test_prospecciones_ocr.py -q` después de prepar
 
 En la release pública deben adjuntarse juntos:
 
-- `Setup_SINCAL_v3.0.43.exe`
-- `SINCAL_App_v3.0.43.zip`
-- `SINCAL_AutoCAD_v3.0.43.zip`
+- `Setup_SINCAL_v3.0.45.exe`
+- `SINCAL_App_v3.0.45.zip`
+- `SINCAL_AutoCAD_v3.0.45.zip`
 - `SINCAL_Pasarela_v0.3.3.zip`
 - `Setup_SINCAL_Pasarela_v0.3.3.exe`
-- `release-manifest_v3.0.43.json`
+- `release-manifest_v3.0.45.json`
 - `SHA256SUMS.txt`
 
 No renombres ni vuelvas a firmar los paquetes después de calcular sus hashes:

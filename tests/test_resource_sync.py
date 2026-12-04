@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -138,6 +139,68 @@ class ResourceSyncTests(unittest.TestCase):
         ]
         entries.extend(extra or [])
         return {"sha": "a" * 40, "truncated": False, "tree": entries}
+
+    def _limited_session(self, status=429):
+        files = {
+            "lisps/SINCAL.lsp": self.sincal_lsp,
+            "masters/FORMATOS ANOTATIVOS ACAD_2025.dwg": b"AC1032new-master",
+            "scripts/SINCAL_ENGINE.ps1": self.engine_helper,
+        }
+        manifest = {"schema": 1, "source_commit": "d" * 40, "resources": {
+            path: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for path, data in files.items()}}
+
+        class LimitedSession(FakeSession):
+            def get(self, url, **kwargs):
+                if "/commits/" in url:
+                    self.calls.append((url, kwargs))
+                    response = FakeResponse(status_code=status)
+                    response.headers = {"X-RateLimit-Remaining": "0"}
+                    return response
+                if url == resource_sync.DISTRIBUTION_MANIFEST_URL:
+                    self.calls.append((url, kwargs))
+                    return FakeResponse(content=json.dumps(self.manifest).encode())
+                return super().get(url, **kwargs)
+
+        return LimitedSession({}, files, manifest)
+
+    def test_rate_limit_uses_verified_manifest_without_retrying_api(self):
+        for status in (429, 403):
+            with self.subTest(status=status):
+                session = self._limited_session(status)
+                plan = resource_sync.check_resource_updates(session=session)
+                self.assertEqual(plan.source_commit, "d" * 40)
+                self.assertEqual(len([u for u, _ in session.calls if "api.github.com" in u]), 1)
+                self.assertEqual(len(plan.resources), 3)
+                self.assertTrue(all(len(e.sha) == 64 for e in plan.resources))
+                resource_sync.apply_resource_updates(plan, session=session)
+                resource_sync.materialize_cad_resources()
+                self.assertFalse(resource_sync.check_resource_updates(session=session).has_changes)
+                with open(self._cad_path("masters", "FORMATOS ANOTATIVOS ACAD_2025.dwg"), "rb") as master:
+                    self.assertEqual(master.read(), b"AC1032new-master")
+
+    def test_fallback_rejects_branch_change_before_replacing_files(self):
+        session = self._limited_session()
+        plan = resource_sync.check_resource_updates(session=session)
+        path = "masters/FORMATOS ANOTATIVOS ACAD_2025.dwg"
+        session.downloads[path] = b"AC1032bad-master"
+        with self.assertRaisesRegex(ValueError, "SHA"):
+            resource_sync.apply_resource_updates(plan, session=session)
+        self.assertFalse(os.path.exists(resource_sync.state_path()))
+        self.assertFalse(os.path.exists(resource_sync.resource_cache_path(path)))
+
+    def test_fallback_rejects_incomplete_manifest(self):
+        session = self._limited_session()
+        del session.manifest["resources"]["lisps/SINCAL.lsp"]
+        with self.assertRaisesRegex(ValueError, "Faltan recursos esenciales"):
+            resource_sync.check_resource_updates(session=session)
+        self.assertFalse(os.path.exists(resource_sync.state_path()))
+
+    def test_unrelated_http_error_does_not_use_fallback(self):
+        session = self._limited_session(status=500)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 500"):
+            resource_sync.check_resource_updates(session=session)
+        self.assertEqual(len(session.calls), 1)
 
     def test_detects_new_lisp_without_editing_a_manifest(self):
         new_lisp = b"(defun c:G45 () (princ))\n"
