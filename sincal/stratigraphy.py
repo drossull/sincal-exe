@@ -16,9 +16,13 @@ from sincal.stratigraphy_hatches import HATCHES
 
 NUM = r'\d+(?:[.,]\d+)?'
 DRILL = re.compile(rf'^\s*({NUM})\s+({NUM})\s+({NUM})\s+({NUM})\s+({NUM})\s+(.+)$')
-SPT = re.compile(rf'^\s*(\d+)\s+({NUM})\s+({NUM})\s+({NUM})\s+({NUM})\s+(.+)$')
+SPT = re.compile(
+    rf'^\s*(?:(?:0[1-9]|[12]\d|3[01])-(?:0[1-9]|1[0-2])-\d{{4}}\s+)?'
+    rf'(\d+)\s+({NUM})\s+({NUM})\s+({NUM})\s+({NUM})\s+(.+)$')
 MATERIALS = (*HATCHES, 'sin_asignar')
 DRAWING_FORMATS = {
+    'geotecnia-chile-v1': {'label': 'Geotecnia Chile · registro estratigráfico',
+        'description': 'Horizontes y ensayos publicados. Recuperación no publicada; no se representa como cero.'},
     'visan-summary-v1': {'label': 'VISAN · resumen de perforación',
                          'description': 'Estratos por intervalo, recuperación porcentual y NSPT puntual.'},
     'octay-intervals-v1': {'label': 'Puerto Octay · ensayos por intervalo',
@@ -159,10 +163,13 @@ class Borehole:
     reviewed_format: str = ''
     drilling_records: list[DrillingRecord] = field(default_factory=list)
     study_info: dict = field(default_factory=dict)
+    source_format: str = ''
 
     @property
     def drawing_format(self):
         # Recognized data structure, never the filename or a client-supplied label.
+        if self.source_format == 'geotecnia-chile-v1':
+            return self.source_format if self.horizons and not (self.intervals or self.samples or self.drilling_records) else ''
         if self.drilling_records:
             return 'cdi-spt-v1' if self.horizons and not (self.intervals or self.samples) else ''
         if self.horizons and self.samples and not self.intervals:
@@ -187,6 +194,9 @@ class Borehole:
     def errors(self):
         result = list(self.extraction_errors)
         cdi = bool(self.drilling_records)
+        geotecnia = self.source_format == 'geotecnia-chile-v1'
+        if geotecnia and (self.intervals or self.samples or self.drilling_records):
+            result.append('Geotecnia Chile sin recuperación no admite registros de recuperación.')
         if cdi and (self.intervals or self.samples):
             result.append('No se pueden mezclar registros CDI con intervalos VISAN o muestras Puerto Octay.')
         if self.intervals and (self.horizons or self.samples):
@@ -231,7 +241,7 @@ class Borehole:
                 sample_depth = b
             except (ValueError, TypeError):
                 result.append(f'Muestra {i}: magnitudes no válidas o discontinuas.')
-        if self.horizons and not (self.samples or self.drilling_records):
+        if self.horizons and not (self.samples or self.drilling_records) and not geotecnia:
             result.append('No se reconoció el registro de recuperación de los partes diarios.')
         previous = max(previous, sample_depth)
         drill_end = 0.0
@@ -268,6 +278,8 @@ class Borehole:
                 if type(row.index) is not int or row.index < 1 or row.index in seen or not 0 <= number(row.start) <= number(row.end) <= previous + .011:
                     raise ValueError()
                 seen.add(row.index)
+                if geotecnia and (row.recovered or row.driven):
+                    raise ValueError()
                 if row.refusal:
                     if not re.fullmatch(r'R(?:\s*:?\s*N[123])?', row.nspt, re.I):
                         raise ValueError()
@@ -395,6 +407,9 @@ class StratigraphyReport:
                 if not isinstance(rows, list) or len(rows) > 2000:
                     raise ValueError('Registros de perforación CDI no válidos.')
                 hole.drilling_records = [DrillingRecord(**row) for row in rows]
+                hole.source_format = item.get('source_format', '')
+                if hole.source_format not in ('', 'geotecnia-chile-v1'):
+                    raise ValueError('Formato fuente no válido.')
                 hole.study_info = item.get('study_info', {})
                 if not isinstance(hole.study_info, dict) or len(hole.study_info) > 20 or any(
                     not isinstance(k, str) or len(k) > 100 or not isinstance(v, str) or len(v) > 5000
@@ -422,7 +437,7 @@ class StratigraphyReport:
                             raise ValueError('Los valores publicados deben conservarse como texto.')
                     for attr in ('start', 'end'):
                         number(getattr(row, attr))
-                    if hasattr(row, 'recovered') and not (isinstance(row, Spt) and hole.drilling_records and row.recovered == ''):
+                    if hasattr(row, 'recovered') and not (isinstance(row, Spt) and (hole.drilling_records or hole.source_format == 'geotecnia-chile-v1') and row.recovered == ''):
                         number(row.recovered)
                 if any(type(row.index) is not int or row.index < 1 for row in [*hole.tests, *hole.horizons, *hole.samples]):
                     raise ValueError('Número de ensayo no válido.')
@@ -458,7 +473,11 @@ def parse_pages(pages, source='', sha256=''):
     mode = None
     for page, text in enumerate(pages, 1):
         plain = normalized(text)
-        heading = re.search(r'(?:3\.1\s*\.?\s*[-.]\s*sondaje|sondaje\s+geotecnico[,\s]*)\s*[“"«]?\s*(S\s*[-–]\s*\d+)\b', text, re.I)
+        heading = re.search(
+            r'^[ \t]*[“"«]?[ \t]*(?:\d+(?:\.\d+)+[ \t]*\.?[ \t]*[-.][ \t]*sondaje'
+            r'|sondaje[ \t]+geot[eé]cnico[ \t]*,?)[ \t]*[“"«]?[ \t]*'
+            r'(S[ \t]*[-–][ \t]*\d+(?:[ \t]*[-–/][ \t]*\d+)*)'
+            r'[ \t]*[”"»]?[ \t]*\.?[ \t\r]*$', text, re.I | re.M)
         if heading:
             name = re.sub(r'\s+', '', heading[1]).replace('–', '-').upper()
             if not current or current.name != name:
@@ -548,6 +567,9 @@ def read_report(path, *, progress=None, cancel=None):
     if not report.boreholes:
         from sincal.stratigraphy_cdi import parse_cdi_report
         report = parse_cdi_report(pages, path.name, hashlib.sha256(data).hexdigest())
+    if not report.boreholes and path.suffix.lower() == '.pdf':
+        from sincal.stratigraphy_geotecnia import parse_geotecnia_report
+        report = parse_geotecnia_report(path, pages, hashlib.sha256(data).hexdigest())
     if not report.boreholes:
         raise ValueError('No se reconocieron tablas de estratigrafía VISAN, Puerto Octay o CDI. Si el informe contiene velocidades Vs, usa Perfiles geofísicos. No se estiman valores desde dibujos; otros formatos y escaneos sin texto requieren un adaptador.')
     check()

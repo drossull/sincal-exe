@@ -13,9 +13,14 @@ from sincal.prospecciones import number, normalized, parse_pages
 from sincal.stratigraphy import VsBand
 
 
+def _borehole_key(name):
+    return name.replace('–', '-').replace('/', '-')
+
+
 def figure_panels(page, names):
     words = page.extract_words(x_tolerance=3, y_tolerance=3)
-    headings = sorted((w for w in words if w['text'].replace('–', '-') in names), key=lambda w: w['x0'])
+    names = {_borehole_key(name) for name in names}
+    headings = sorted((w for w in words if _borehole_key(w['text']) in names), key=lambda w: w['x0'])
     for i, heading in enumerate(headings):
         name = heading['text'].replace('–', '-')
         right = headings[i+1]['x0']-20 if i+1 < len(headings) else page.width
@@ -94,7 +99,12 @@ def attach_vs_bands(report, pdf_bytes, pages, *, check=lambda: None):
             check()
             for name, labels, failure in figure_panels(document.pages[i], names):
                 check()
-                hole = next(h for h in report.boreholes if h.name == name)
+                holes = [h for h in report.boreholes if _borehole_key(h.name) == _borehole_key(name)]
+                if len(holes) != 1:
+                    for hole in holes:
+                        hole.extraction_errors.append(f'Vs figura pág. {i+1}: identificador de sondaje ambiguo; no se asignaron Vs.')
+                    continue
+                hole = holes[0]
                 if failure:
                     hole.extraction_errors.append(f'Vs figura pág. {i+1}: {failure}')
                     continue

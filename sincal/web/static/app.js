@@ -61,10 +61,14 @@ async function loadProjectJson(file){
     const reports=saved.schema==='sincal-stratigraphy-1'?[saved.report]:saved.reports;
     if(!Array.isArray(reports)||!reports.length||reports.length>10)throw Error('Reconocimiento no compatible (máximo 10 informes).');
     let checked;for(const report of reports){const value=await api('stratigraphy/preview',{report,table:false});checked??=value;}
+    const geophysics=saved.geophysics?await api('prospect/preview',saved.geophysics):null;
     if(project!==previous)throw Error('El proyecto cambió durante la carga.');
     project??={data:{},identification:{ot:'',revision:'',structure_name:''}};
-    project.stratigraphy={report:reports[0],library:reports.slice(1),...checked};dirty=true;
-    notify('Reconocimiento incorporado. Disponible en Prospecciones → Estratigrafía.');
+    project.stratigraphy={report:reports[0],library:reports.slice(1),...checked};
+    if(geophysics)project.prospecciones={report:saved.geophysics,...geophysics};
+    dirty=true;
+    const holes=reports.flatMap(r=>r.boreholes);
+    notify(`Cargado: ${file.name}. ${holes.length} sondajes, ${holes.reduce((n,h)=>n+(h.vs_bands?.length||0),0)} tramos Vs y ${saved.geophysics?.profiles?.length||0} perfiles geofísicos.`);
   }else{
     const candidate={data:saved,identification:{...identity()},sourceName:file.name,rebarAssistant:{elements:{}}};
     const preview=await api('project/preview',candidate);candidate.rebar=await api('rebar/from-project',candidate.data);

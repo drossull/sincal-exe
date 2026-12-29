@@ -33,9 +33,12 @@ def annotation_scale_value(value):
     return value
 
 
-def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
+def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0, *, preview=False):
     annotation_scale = annotation_scale_value(annotation_scale)
     errors = hole.errors()
+    if preview and hole.source_format == 'geotecnia-chile-v1':
+        # Unassigned hatch may be shown as an empty outline in previews only.
+        errors = [e for e in errors if not re.fullmatch(r'Horizonte \d+: confirma el material y su hatch\.', e)]
     if errors:
         raise ValueError('\n'.join(errors))
     if hole.drawing_format == 'cdi-spt-v1':
@@ -44,7 +47,8 @@ def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
     if hole.drawing_format == 'octay-intervals-v1':
         from sincal.cad.stratigraphy_octay import interval_scene
         return interval_scene(hole, include_table, annotation_scale)
-    if hole.drawing_format != 'visan-summary-v1':
+    geotecnia = hole.drawing_format == 'geotecnia-chile-v1'
+    if hole.drawing_format not in ('visan-summary-v1', 'geotecnia-chile-v1'):
         raise ValueError('Formato de dibujo no reconocido. Vuelve a cargar el informe.')
     scene = []
     def line(a, b, color=8):
@@ -64,7 +68,7 @@ def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
     text(0, 7, 'Horizontes del informe' if hole.horizons else 'Estratigrafía según operador', 'left')
     text(0, 20, 'Prof. (m)', 'left')
     text(gx+width/2, 7, 'NSPT (golpes/pie)')
-    text(gx+width/2, 18, 'Recuperación (%) · azul')
+    text(gx+width/2, 18, 'Recuperación no publicada' if geotecnia else 'Recuperación (%) · azul')
     nmax = max(50, math.ceil(max((number(t.nspt) for t in hole.tests if not t.refusal), default=0)/10)*10)
     for i in range(11):
         x = gx + width*i/10
@@ -72,7 +76,8 @@ def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
         if i % 2 == 0:
             line([x, top-2], [x, top], 1)
             line([x, 11], [x, 13], 1)
-            text(x, 23, i*10)
+            if not geotecnia:
+                text(x, 23, i*10)
             text(x, 10, f'{nmax*i/10:g}')
     line([gx, 13], [gx+width, 13])
     step = max(1, math.ceil(depth/40), math.ceil(4/annotation_scale))
@@ -89,6 +94,8 @@ def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
         if b <= a:
             continue  # Zero-length refused tests are NOT soil layers or zero-% segments.
         for name in [row.material, *row.inclusions]:
+            if name not in HATCHES:
+                continue
             scene.append(dict(kind='hatch', bounds=[12, y(a), 26, y(b)], material=name, color=8))
         for u, v in [([12,y(a)],[26,y(a)]),([12,y(b)],[26,y(b)]),([12,y(a)],[12,y(b)]),([26,y(a)],[26,y(b)])]:
             line(u, v, 1)
@@ -132,7 +139,10 @@ def stratigraphy_scene(hole, include_table=False, annotation_scale=10.0):
             text(185, y(bound), bound+' m', 'left')
     legend_x = 215 if hole.vs_bands else 137
     legend_y = 32
-    for name in dict.fromkeys(name for r in strata if number(r.end)>number(r.start) for name in [r.material,*r.inclusions]):
+    if any(r.material not in HATCHES for r in strata):
+        text(legend_x, legend_y, 'Hatch pendiente de asignar', 'left')
+        legend_y += 9
+    for name in dict.fromkeys(name for r in strata if number(r.end)>number(r.start) for name in [r.material,*r.inclusions] if name in HATCHES):
         scene.append(dict(kind='hatch', bounds=[legend_x, legend_y, legend_x+14, legend_y+5], material=name, color=8))
         text(legend_x+18, legend_y+2.5, HATCHES[name]['label'], 'left')
         legend_y += 9
@@ -175,7 +185,11 @@ def append_tables(hole, cursor, line, text):
             table_row([row.index,row.start,row.end,row.thickness,'\n'.join(lines)], max(6,4*len(lines)+2))
         cursor += 10
         columns = [0, 15, 31, 48, 80, 105, 130, 215]
-        table_row(['Muestra','Desde m','Hasta m','Método','Rec. cm','Rec. %','Página'])
+        if hole.source_format == 'geotecnia-chile-v1':
+            text(0, cursor, 'Recuperación: no publicada', 'left')
+            cursor += 7
+        else:
+            table_row(['Muestra','Desde m','Hasta m','Método','Rec. cm','Rec. %','Página'])
         for row in hole.samples:
             table_row([row.index,row.start,row.end,row.method,row.recovered,row.recovery,row.page])
     else:
@@ -187,7 +201,7 @@ def append_tables(hole, cursor, line, text):
     columns = [0, 15, 31, 48, 65, 82, 99, 117, 139, 155, 215]
     table_row(['N.º','Desde m','Hasta m','Hinc. m','Rec. cm' if hole.samples else 'Rec. m','N1','N2','N3','NSPT','Página'])
     for row in hole.tests:
-        table_row([row.index,row.start,row.end,row.driven,row.recovered,row.n1,row.n2,row.n3,row.nspt,row.page])
+        table_row([row.index,row.start,row.end,row.driven or 'No publicado',row.recovered or 'No publicado',row.n1,row.n2,row.n3,row.nspt,row.page])
     return cursor
 
 

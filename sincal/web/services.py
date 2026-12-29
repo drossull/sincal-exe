@@ -527,9 +527,16 @@ class Services:
         from sincal.stratigraphy_patterns import PATTERNS
         from sincal.stratigraphy import DRAWING_FORMATS
         hatches = {key: dict(value, lines=PATTERNS[value['pattern']]) for key, value in HATCHES.items()}
+        def preview_scene(hole):
+            try:
+                return stratigraphy_scene(hole, include_table, annotation_scale, preview=True)
+            except ValueError:
+                if not hole.errors():
+                    raise
+                return None
         return {'hatches': hatches, 'checks': [dict(key=h.key, errors=h.errors(), warnings=h.audit(),
                 format=dict(id=h.drawing_format, **DRAWING_FORMATS.get(h.drawing_format, {'label':'No reconocido', 'description':'No se puede insertar.'})),
-                scene=stratigraphy_scene(h, include_table, annotation_scale) if not h.errors() else None) for h in report.boreholes]}
+                scene=preview_scene(h)) for h in report.boreholes]}
 
     def stratigraphy_insert(self, job, payload):
         from sincal.stratigraphy import StratigraphyReport
