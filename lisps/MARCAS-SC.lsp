@@ -732,7 +732,10 @@
   ;; Core Console has no ActiveDocument. Do not leave partially installed
   ;; reactors behind when this file is loaded by a non-interactive worker.
   (setq doc (vl-catch-all-apply 'SCM:Doc nil))
-  (if (and (not (vl-catch-all-error-p doc)) (= (type doc) 'VLA-OBJECT))
+  ;; A generator transaction defers the initial watcher pass until its linked
+  ;; table and labels exist. Ordinary MARCA command loading keeps its behavior.
+  (if (and (not (and (boundp 'SCM:defer-auto) SCM:defer-auto))
+           (not (vl-catch-all-error-p doc)) (= (type doc) 'VLA-OBJECT))
     (SCM:EnableAuto)))
 (SCM:EnableIfInteractive)
 (princ "\n[SINCAL] Marcas: MARCA-SC / MARCA-DE / MARCA-UP / MARCA-CONFIG / REASIGNAR-MARCA / ACTUALIZAR-MARCAS / REVISAR-MARCAS.")
