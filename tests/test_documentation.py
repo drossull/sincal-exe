@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +19,7 @@ class DocumentationTests(unittest.TestCase):
             "DUP / DUPLICAR", "EXTRIMOUT", "MC", "MPEND", "OF2", "P0", "PLOTYA", "PND", "PNDMAKE",
             "PURGEALL", "VG", "RMLAY", "SEL-SC", "SETUP-A1", "SINCAL-ESCALAS", "ST0",
             "VRAP", "VPTOGGLE", "LAYORIGIN", "W08", "ZE", "ZV", "CUSTOM-PROPS", "COPY-PROPS",
-            "PASTE-PROPS", "REPARAR-PROPS", "C-INICIO / C-FIN", "C0 … C9",
+            "PASTE-PROPS", "REPARAR-PROPS", "REV-EDIT", "PROPS-EDIT", "C-INICIO / C-FIN", "C0 … C9",
             "MARCA-SC", "MARCA-DE", "MARCA-UP", "MARCA-CONFIG", "REASIGNAR-MARCA", "ACTUALIZAR-MARCAS", "REVISAR-MARCAS",
         }
         self.assertEqual(documented, expected)
@@ -50,6 +53,44 @@ class DocumentationTests(unittest.TestCase):
 
 
 class WebInstallerConfigurationTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows release build")
+    def test_dwgprops_build_matches_installed_cad_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program_files = Path(directory)
+            for year, runtime in ((2025, None), (2026, "net10.0"), (2027, "net10.0")):
+                sdk = program_files / "Autodesk" / f"AutoCAD {year}"
+                sdk.mkdir(parents=True)
+                (sdk / "acdbmgd.dll").touch()
+                if runtime:
+                    (sdk / "acdbmgd.runtimeconfig.json").write_text(
+                        json.dumps({"runtimeOptions": {"tfm": runtime}}), encoding="utf-8")
+            script = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $env:SINCAL_TEST_ROOT 'tools/build_release.ps1'), [ref]$null, [ref]$null)
+$function = $ast.Find({param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Invoke-DwgPropsBuild'
+}, $true)
+Invoke-Expression $function.Extent.Text
+function dotnet { $script:calls += ,@($args); $global:LASTEXITCODE = 0 }
+$env:ProgramFiles = $env:SINCAL_TEST_PROGRAM_FILES
+$script:calls = @()
+Invoke-DwgPropsBuild -ProjectRoot $env:SINCAL_TEST_ROOT
+ConvertTo-Json -InputObject $script:calls -Depth 4 -Compress
+"""
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                env=dict(os.environ, SINCAL_TEST_ROOT=str(ROOT),
+                         SINCAL_TEST_PROGRAM_FILES=directory),
+                capture_output=True, text=True, check=True, timeout=30)
+            calls = json.loads(result.stdout)
+            self.assertEqual(len(calls), 3)
+            for call, year, framework in zip(calls, (2025, 2026, 2027),
+                                             ("net8.0-windows", "net10.0-windows", "net10.0-windows")):
+                self.assertIn(f"-p:CadTargetFramework={framework}", call)
+                self.assertIn(str(ROOT / "src" / "Sincal.DwgProps" / "bin" / str(year)), call)
+
     def test_pyinstaller_does_not_embed_hot_resources(self):
         spec = (ROOT / "packaging" / "windows" / "SINCAL.spec").read_text(encoding="utf-8")
         self.assertIn("datas=[]", spec)

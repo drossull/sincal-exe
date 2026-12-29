@@ -1461,6 +1461,8 @@ class ActualizadorCAD(ctk.CTk):
                     f"[!] Actualización menor disponible: {len(plan.changed)} archivo(s) nuevo(s) o modificado(s)"
                     f" y {len(plan.removed)} eliminado(s): {', '.join(rutas_cambiadas)}"
                 )
+                if plan.cad_activation_pending:
+                    self.log("[!] Queda pendiente completar la integración CAD; los archivos verificados se reutilizarán.")
                 self._ui(self._ofrecer_actualizacion_recursos, plan, manual)
                 return
 
@@ -1510,6 +1512,14 @@ class ActualizadorCAD(ctk.CTk):
             "Se actualizarán LISPs, scripts, estilos, mapas o el master DWG; el ejecutable no será reemplazado.\n"
             "¿Deseas descargarla ahora?"
         )
+        if plan.cad_activation_pending:
+            if not rutas:
+                mensaje = (
+                    "Los archivos ya están al día, pero la integración CAD no terminó.\n\n"
+                    "¿Deseas reintentar la integración con los archivos locales verificados?"
+                )
+            else:
+                mensaje += "\n\nTambién se completará la integración CAD pendiente."
         if messagebox.askyesno("Actualización de recursos de SINCAL Suite", mensaje, parent=self):
             self.btn_sync_resources.configure(state="disabled", text="…")
             self.iniciar_actividad("actualizar_recursos", "Actualizando recursos", 0)

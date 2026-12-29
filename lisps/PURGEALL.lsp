@@ -29,9 +29,7 @@
     (SPG:Command '("_.-PURGE" "_R" "*" "_No"))
   )
 
-  ;; El CAD protege la escala actual y las referenciadas por objetos.
-  ;; Delete * elimina solo las no utilizadas; Reset recrearia escalas.
-  (SPG:Command '("_.-SCALELISTEDIT" "_Delete" "*" "_Exit"))
+  ;; La limpieza general conserva todos los registros de escala anotativa.
 
   ;; Conserva la configuracion original, tambien si falla o se cancela.
   (setvar "CMDECHO" old-cmdecho)

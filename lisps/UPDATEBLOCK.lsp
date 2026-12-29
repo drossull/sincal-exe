@@ -1,7 +1,7 @@
 ;;; UPDATEBLOCK -- redefine desde el master sin borrar referencias ni purgar.
 ;;; Windows: AutoCAD / ZWCAD, ActiveX + ObjectDBX.
 ;;; Los atributos existentes conservan valores/campos. No ejecuta ATTSYNC.
-;;; NIVEL_MM reconecta su formula a su propio BASE antes de sustituir el ATTDEF.
+;;; Los niveles reconectan BASE y PREFIJO propios antes de sustituir los ATTDEF.
 (vl-load-com)
 
 (defun SUB:Fail (message) (princ (strcat "\nUPDATEBLOCK: " message)) (exit))
@@ -112,7 +112,7 @@
                          (and (= "ATTDEF" (cdr (assoc 0 target)))
                               (= "BASE" (strcase (cdr (assoc 2 target))))
                               (equal "BLOCK_RECORD" (cdr (assoc 0 owner)))
-                              (= "NIVEL_MM" (strcase (cdr (assoc 2 owner)))))))
+                              (member (strcase (cdr (assoc 2 owner))) '("NIVEL" "NIVEL_MM")))))
             (if eligible
               (progn
                 (if (not (member id SUB:nbTargets))
@@ -150,17 +150,46 @@
         (cons (car item) base) item) result)))
   (setq changed T)
   (if (not (entmod (reverse result)))
-    (SUB:Fail "No se pudo reparar el vinculo BASE de NIVEL_MM. Se revierte.")))
+    (SUB:Fail "No se pudo reparar un vinculo de atributo del nivel. Se revierte.")))
 
-(defun SUB:RepairNivelBase (doc obj / base level a count ext fields field code util id
+(defun SUB:PrefixLeaves (field name depth / data code item target owner result idx)
+  ;; Only the native self-reference authored for PREFIJO is eligible. Leave
+  ;; external attribute references and custom expressions untouched.
+  (if (and (< depth 16) (setq data (SUB:EntityData field)))
+    (progn
+      (setq code "")
+      (foreach item data
+        (if (member (car item) '(2 3)) (setq code (strcat code (cdr item)))))
+      ;; ZWCAD can duplicate object entries and reference index 1 instead of 0.
+      (setq idx 0)
+      (foreach item data
+        (if (= 331 (car item))
+          (progn
+            (if (= code (strcat "\\AcObjProp.16.2 Object(%<\\_ObjIdx " (itoa idx) ">%,1).TextString"))
+              (progn
+                (setq target (SUB:EntityData (cdr item))
+                      owner (if target (SUB:EntityData (cdr (assoc 330 target)))))
+                (if (and (= "ATTDEF" (cdr (assoc 0 target)))
+                         (= "PREFIJO" (cdr (assoc 2 target)))
+                         (= "BLOCK_RECORD" (cdr (assoc 0 owner)))
+                         (= name (strcase (cdr (assoc 2 owner)))))
+                  (setq result (list (list field (cdr (assoc -1 target))))))))
+            (setq idx (1+ idx)))))
+      (foreach item data
+        (if (= 360 (car item))
+          (setq result (append result (SUB:PrefixLeaves (cdr item) name (1+ depth))))))))
+  result)
+
+(defun SUB:RepairNivelBase (doc obj / base level label a count ext fields field code util id
                                     prefix suffix token pos matches target leaves leaf
                                     SUB:nbTargets SUB:nbLeaves SUB:nbInvalid)
-  ;; Only the known NIVEL_MM formula is repaired. A literal NIVEL or a
+  ;; Only the known level formulas are repaired. A literal NIVEL or a
   ;; customized/ambiguous field is left intact; BASE stays an editable attribute.
   (setq count 0 matches 0 SUB:nbTargets '("0"))
   (if (= :vlax-true (vla-get-HasAttributes obj))
     (foreach a (vlax-invoke obj 'GetAttributes)
       (cond
+        ((= "PREFIJO" (strcase (vla-get-TagString a))) (setq label a))
         ((= "BASE" (strcase (vla-get-TagString a))) (setq base a count (1+ count)))
         ((= "NIVEL" (strcase (vla-get-TagString a))) (setq level a count (1+ count))))))
   (if (and (= count 2) base level
@@ -176,7 +205,8 @@
       (setq prefix "%<\\AcExpr (%<\\AcObjProp.16.2 Object(%<\\_ObjId "
             suffix (strcat ".TextString>%+(%<\\AcObjProp.16.2 Object(%<\\_ObjId "
               (vla-GetObjectIdString util obj :vlax-false)
-              ">%).Parameter(85).UpdatedY \\f \"%lu2%pr8%ds46\">%/1000))"))
+              ">%).Parameter(85).UpdatedY \\f \"%lu2%pr8%ds46\">%"
+              (if (= "NIVEL_MM" (strcase (SUB:Name obj))) "/1000" "") "))"))
       (foreach id SUB:nbTargets
         (setq token (strcat prefix id ">%,1)" suffix) pos 0)
         (while (setq pos (vl-string-search token code pos))
@@ -189,7 +219,11 @@
           ;; Change only BASE's reference and its cached ObjectPropertyId.
           (setq leaf (car leaves))
           (SUB:RelinkNivelField (cadr leaf) (caddr leaf) base)
-          (vla-Update level))))))
+          (vla-Update level)))
+      (if label
+        (foreach leaf (SUB:PrefixLeaves (cdr (assoc -1 field)) (strcase (SUB:Name obj)) 0)
+          (SUB:RelinkNivelField (car leaf) (cadr leaf) label)))
+      (vla-Update level))))
 
 (defun SUB:References (doc name / result b obj)
   ;; Include nested references and every layout, not only visible inserts.
@@ -228,7 +262,7 @@
   (setq snapshots (SUB:References doc name))
   ;; Relink before replacing the source ATTDEF, including links already lost
   ;; by a previous redefinition. Verify retention against the repaired fields.
-  (if (= "NIVEL_MM" (strcase name))
+  (if (member (strcase name) '("NIVEL" "NIVEL_MM"))
     (setq snapshots (mapcar '(lambda (row)
       (SUB:RepairNivelBase doc (car row))
       (list (car row) (cadr row) (SUB:Attributes (car row)) (cadddr row))) snapshots)))

@@ -124,7 +124,10 @@ def active_application():
     if len(processes) != 1:
         raise ValueError('Debe existir una sola instancia AutoCAD/ZWCAD abierta.')
     family = 'ZWCAD' if str(processes[0].Name).lower() == 'zwcad.exe' else 'AutoCAD'
-    for identifier in [family + '.Application'] + [f'{family}.Application.{v}' for v in range(15, 36)]:
+    identifiers = [family + '.Application'] + [f'{family}.Application.{v}' for v in range(15, 36)]
+    if family == 'AutoCAD':
+        identifiers.append('AutoCAD.Application.25.1')
+    for identifier in identifiers:
         try:
             return win32com.client.GetActiveObject(identifier)
         except Exception:

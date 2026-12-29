@@ -44,6 +44,8 @@ def probe():
             return {"status": "ambiguous", "message": "Hay varias instancias CAD abiertas. Deja una sola para conectar con seguridad."}
         family = 'ZWCAD' if str(processes[0].Name).lower() == 'zwcad.exe' else 'AutoCAD'
         ids = [family + '.Application'] + [f'{family}.Application.{version}' for version in range(15, 36)]
+        if family == 'AutoCAD':
+            ids.append('AutoCAD.Application.25.1')
         for prog_id in ids:
             try:
                 app = win32com.client.GetActiveObject(prog_id)

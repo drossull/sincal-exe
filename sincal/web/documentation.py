@@ -32,7 +32,7 @@ def documentation():
         'id': 'editor-dwgprops', 'titulo': 'Editor de propiedades DWGPROPS',
         'categoria': 'Herramientas CAD', 'tags': ['dwgprops', 'propiedades', 'custom', 'lote', 'viñeta'],
         'contenido': '\n'.join([
-            '- Selecciona AutoCAD 2025 o 2027 en Motor y pulsa Elegir carpeta y leer DWG. Se leen solo los DWG de esa carpeta, no sus subcarpetas.',
+            '- Selecciona AutoCAD 2025, 2026 o 2027 en Motor y pulsa Elegir carpeta y leer DWG. Se leen solo los DWG de esa carpeta, no sus subcarpetas.',
             '- Selecciona un archivo para editarlo individualmente o varios para aplicar valores comunes. El buscador permite filtrar y seleccionar los planos visibles.',
             '- Los valores diferentes o las propiedades ausentes se indican expresamente. Marca Cambiar para aplicar un valor; un texto vacío no elimina la propiedad.',
             '- Usa Eliminar para quitar una propiedad o Añadir al cambio para crear una nueva. Las propiedades no marcadas se conservan.',

@@ -144,12 +144,18 @@ function Invoke-AutoCAD2025PluginBuild([string]$ProjectRoot) {
 
 function Invoke-DwgPropsBuild([string]$ProjectRoot) {
     $project = Join-Path $ProjectRoot 'src\Sincal.DwgProps\Sincal.DwgProps.csproj'
-    foreach ($year in @(2025, 2027)) {
+    foreach ($year in @(2025, 2026, 2027)) {
         $cadDirectory = Join-Path $env:ProgramFiles "Autodesk\AutoCAD $year"
         if (-not (Test-Path -LiteralPath (Join-Path $cadDirectory 'acdbmgd.dll'))) {
             throw "Falta el SDK instalado de AutoCAD $year para el conector DWGPROPS."
         }
-        $framework = if ($year -eq 2025) { 'net8.0-windows' } else { 'net10.0-windows' }
+        $framework = if ($year -le 2026) { 'net8.0-windows' } else { 'net10.0-windows' }
+        $runtimeConfig = Join-Path $cadDirectory 'acdbmgd.runtimeconfig.json'
+        if (Test-Path -LiteralPath $runtimeConfig) {
+            $runtime = (Get-Content -LiteralPath $runtimeConfig -Raw | ConvertFrom-Json).runtimeOptions.tfm
+            if ($runtime -notmatch '^net\d+\.0$') { throw "Runtime de AutoCAD $year no compatible: $runtime" }
+            $framework = "$runtime-windows"
+        }
         & dotnet build $project -c Release "-p:AutoCADDir=$cadDirectory" "-p:CadTargetFramework=$framework" -o (Join-Path $ProjectRoot "src\Sincal.DwgProps\bin\$year") --nologo
         if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar DWGPROPS para AutoCAD $year." }
     }
@@ -298,8 +304,13 @@ function Assert-AppPayloadContents([string]$Path) {
             throw 'El paquete no contiene la extensión del Explorador.'
         }
         if ($DesktopWeb) {
-            foreach ($year in @(2025, 2027)) {
+            foreach ($year in @(2025, 2026, 2027)) {
                 if ("native/dwgprops/$year/Sincal.DwgProps.dll" -notin $entries) { throw "Falta el conector DWGPROPS $year." }
+            }
+        }
+        foreach ($platform in @('AutoCAD', 'ZWCAD')) {
+            if (-not ($entries -match "^native/revision-grip/Sincal\.RevisionGrip\.$platform\..+\.dll$")) {
+                throw "Falta el editor de revisiones para $platform."
             }
         }
         if ($missing.Count -gt 0) {
@@ -351,12 +362,18 @@ function New-ReleasePayloads(
     Copy-Item $DistExe (Join-Path $appStage 'SINCAL.exe') -Force
     if ($DesktopWeb) {
         Copy-Item (Join-Path $ProjectRoot 'shell_build\Release\SincalShell.dll') (Join-Path $appStage 'SincalShell.dll') -Force
-        foreach ($year in @(2025, 2027)) {
+        foreach ($year in @(2025, 2026, 2027)) {
             $target = Join-Path $appStage "native\dwgprops\$year"
             New-Item -ItemType Directory -Path $target -Force | Out-Null
             Copy-Item (Join-Path $ProjectRoot "src\Sincal.DwgProps\bin\$year\Sincal.DwgProps.dll") $target
         }
     }
+    $revisionBinaries = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src\Sincal.RevisionGrip\bin\distribution') -Filter 'Sincal.RevisionGrip.*.dll' -File)
+    if (-not ($revisionBinaries.Name -match '\.AutoCAD\.')) { throw 'Falta el editor de revisiones para AutoCAD.' }
+    if (-not ($revisionBinaries.Name -match '\.ZWCAD\.')) { throw 'Falta el editor de revisiones para ZWCAD.' }
+    $revisionStage = Join-Path $appStage 'native\revision-grip'
+    New-Item -ItemType Directory -Path $revisionStage -Force | Out-Null
+    foreach ($binary in $revisionBinaries) { Copy-Item -LiteralPath $binary.FullName -Destination $revisionStage }
     Copy-Item (Join-Path $ProjectRoot 'ocr_runtime') (Join-Path $appStage 'ocr_runtime') -Recurse -Force
     $fontStage = Join-Path $appStage 'assets\fonts'
     New-Item -ItemType Directory -Force -Path $fontStage | Out-Null
@@ -494,6 +511,9 @@ Invoke-SelfCheck -ProjectRoot $projectRoot
 Write-Step "Compilando plugin AutoCAD 2025"
 Invoke-AutoCAD2025PluginBuild -ProjectRoot $projectRoot
 if ($DesktopWeb) { Invoke-DwgPropsBuild -ProjectRoot $projectRoot }
+Write-Step 'Compilando editor de revisiones AutoCAD/ZWCAD'
+& (Join-Path $projectRoot 'tools\build_revision_grip.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion del editor de revisiones.' }
 if ($DesktopWeb) {
     Write-Step 'Compilando integración del Explorador'
     $cmake = Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
@@ -555,9 +575,12 @@ if (-not $SkipSigning) {
 
     Write-Step "Firmando plugin AutoCAD 2025"
     Sign-File -Path $pluginDll -Certificate $certificate
+    Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src\Sincal.RevisionGrip\bin\distribution') -Filter 'Sincal.RevisionGrip.*.dll' -File | ForEach-Object {
+        Sign-File -Path $_.FullName -Certificate $certificate
+    }
     if ($DesktopWeb) {
         Sign-File -Path (Join-Path $projectRoot 'shell_build\Release\SincalShell.dll') -Certificate $certificate
-        foreach ($year in @(2025, 2027)) {
+        foreach ($year in @(2025, 2026, 2027)) {
             Sign-File -Path (Join-Path $projectRoot "src\Sincal.DwgProps\bin\$year\Sincal.DwgProps.dll") -Certificate $certificate
         }
     }

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -138,6 +139,68 @@ class ResourceSyncTests(unittest.TestCase):
         ]
         entries.extend(extra or [])
         return {"sha": "a" * 40, "truncated": False, "tree": entries}
+
+    def _limited_session(self, status=429):
+        files = {
+            "lisps/SINCAL.lsp": self.sincal_lsp,
+            "masters/FORMATOS ANOTATIVOS ACAD_2025.dwg": b"AC1032new-master",
+            "scripts/SINCAL_ENGINE.ps1": self.engine_helper,
+        }
+        manifest = {"schema": 1, "source_commit": "d" * 40, "resources": {
+            path: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for path, data in files.items()}}
+
+        class LimitedSession(FakeSession):
+            def get(self, url, **kwargs):
+                if "/commits/" in url:
+                    self.calls.append((url, kwargs))
+                    response = FakeResponse(status_code=status)
+                    response.headers = {"X-RateLimit-Remaining": "0"}
+                    return response
+                if url == resource_sync.DISTRIBUTION_MANIFEST_URL:
+                    self.calls.append((url, kwargs))
+                    return FakeResponse(content=json.dumps(self.manifest).encode())
+                return super().get(url, **kwargs)
+
+        return LimitedSession({}, files, manifest)
+
+    def test_rate_limit_uses_verified_manifest_without_retrying_api(self):
+        for status in (429, 403):
+            with self.subTest(status=status):
+                session = self._limited_session(status)
+                plan = resource_sync.check_resource_updates(session=session)
+                self.assertEqual(plan.source_commit, "d" * 40)
+                self.assertEqual(len([u for u, _ in session.calls if "api.github.com" in u]), 1)
+                self.assertEqual(len(plan.resources), 3)
+                self.assertTrue(all(len(e.sha) == 64 for e in plan.resources))
+                resource_sync.apply_resource_updates(plan, session=session)
+                resource_sync.materialize_cad_resources()
+                self.assertFalse(resource_sync.check_resource_updates(session=session).has_changes)
+                with open(self._cad_path("masters", "FORMATOS ANOTATIVOS ACAD_2025.dwg"), "rb") as master:
+                    self.assertEqual(master.read(), b"AC1032new-master")
+
+    def test_fallback_rejects_branch_change_before_replacing_files(self):
+        session = self._limited_session()
+        plan = resource_sync.check_resource_updates(session=session)
+        path = "masters/FORMATOS ANOTATIVOS ACAD_2025.dwg"
+        session.downloads[path] = b"AC1032bad-master"
+        with self.assertRaisesRegex(ValueError, "SHA"):
+            resource_sync.apply_resource_updates(plan, session=session)
+        self.assertFalse(os.path.exists(resource_sync.state_path()))
+        self.assertFalse(os.path.exists(resource_sync.resource_cache_path(path)))
+
+    def test_fallback_rejects_incomplete_manifest(self):
+        session = self._limited_session()
+        del session.manifest["resources"]["lisps/SINCAL.lsp"]
+        with self.assertRaisesRegex(ValueError, "Faltan recursos esenciales"):
+            resource_sync.check_resource_updates(session=session)
+        self.assertFalse(os.path.exists(resource_sync.state_path()))
+
+    def test_unrelated_http_error_does_not_use_fallback(self):
+        session = self._limited_session(status=500)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 500"):
+            resource_sync.check_resource_updates(session=session)
+        self.assertEqual(len(session.calls), 1)
 
     def test_detects_new_lisp_without_editing_a_manifest(self):
         new_lisp = b"(defun c:G45 () (princ))\n"
@@ -353,8 +416,8 @@ class ResourceSyncTests(unittest.TestCase):
 
         repair = resource_sync.check_resource_updates(session=session)
         self.assertTrue(repair.has_changes)
-        self.assertTrue(all(entry.path.startswith(resource_sync.CAD_RESOURCE_PREFIXES)
-                            for entry in repair.changed))
+        self.assertTrue(repair.cad_activation_pending)
+        self.assertEqual(repair.changed, ())
         session.calls.clear()
         resource_sync.apply_resource_updates(repair, session=session)
         self.assertEqual(session.calls, [])
@@ -363,6 +426,50 @@ class ResourceSyncTests(unittest.TestCase):
         for name in ("acaddoc.lsp", "zwcaddoc.lsp"):
             with open(self._cad_path(name), encoding="utf-8") as saved:
                 self.assertIn("/lisps/SINCAL.lsp", saved.read())
+
+    def test_interrupted_activation_only_lists_genuinely_stale_files(self):
+        path = "lisps/SINCAL.lsp"
+        with open(self._cad_path(*path.split('/')), 'wb') as target:
+            target.write(b'; outdated CAD copy')
+        resource_sync._atomic_write(resource_sync._cad_activation_pending_path(), b'pending')
+        plan = resource_sync.check_resource_updates(session=FakeSession(self._tree()))
+        self.assertTrue(plan.cad_activation_pending)
+        self.assertEqual([entry.path for entry in plan.changed], [path])
+
+    def test_locked_native_dll_does_not_mark_current_resources_as_changed(self):
+        name = 'Sincal.RevisionGrip.AutoCAD.R25.1.dll'
+        self._write_installed('native/revision-grip/' + name, b'MZ new DLL')
+        destination = self._cad_path(name)
+        with open(destination, 'wb') as target:
+            target.write(b'MZ old loaded DLL')
+        session = FakeSession(self._tree())
+        original_replace = os.replace
+
+        def replace(source, target):
+            if target == destination:
+                raise PermissionError('DLL loaded in CAD')
+            return original_replace(source, target)
+
+        with patch.object(resource_sync.os, 'replace', side_effect=replace):
+            with self.assertRaisesRegex(PermissionError, 'Cierra AutoCAD y ZWCAD'):
+                resource_sync.materialize_cad_resources()
+        self.assertTrue(os.path.isfile(resource_sync._cad_activation_pending_path()))
+        with open(destination, 'rb') as original:
+            self.assertEqual(original.read(), b'MZ old loaded DLL')
+        self.assertFalse(any(name.startswith('.sincal-') and name.endswith('.tmp')
+                             for name in os.listdir(self.cad)))
+        repair = resource_sync.check_resource_updates(session=session)
+        self.assertEqual(repair.changed, ())
+        self.assertTrue(repair.cad_activation_pending)
+        self.assertTrue(repair.has_changes)
+        session.calls.clear()
+        resource_sync.apply_resource_updates(repair, session=session)
+        self.assertEqual(session.calls, [])
+        self.assertEqual(resource_sync.materialize_cad_resources(), (name,))
+        self.assertFalse(os.path.exists(resource_sync._cad_activation_pending_path()))
+        self.assertFalse(resource_sync.check_resource_updates(session=session).has_changes)
+        with open(destination, 'rb') as updated:
+            self.assertEqual(updated.read(), b'MZ new DLL')
 
     def test_does_not_normalize_downloaded_or_binary_bytes(self):
         for path, data in (("lisps/REMOTE.lsp", b"(princ)\n"),

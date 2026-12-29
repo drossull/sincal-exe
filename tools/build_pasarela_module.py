@@ -120,7 +120,7 @@ def smoke_test(executable, output):
             if not re.fullmatch(r"http://127\.0\.0\.1:\d+/?",url):
                 raise RuntimeError("La interfaz no se limitó al equipo local")
             results = {}
-            for path in ("/","/api/estado","/api/ejemplo","/app.js","/style.css"):
+            for path in ("/","/api/estado","/api/ejemplo","/app.js","/ejes.js","/cotas.js","/navegacion.js","/retornos.js","/pilotes.js","/guardado.js","/style.css"):
                 with opener.open(url.rstrip("/")+path,timeout=10) as response:
                     content = response.read()
                     if not content:

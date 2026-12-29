@@ -15,6 +15,42 @@ La regresión crea una tabla y rótulos, verifica campos reales y sus evaluacion
 edita diámetro, renumera, inserta/elimina filas, detecta duplicados, modifica un
 atributo manualmente y elimina la tabla. No es una simulación de AutoLISP.
 
+## Descubrimiento de marcas y coste en planos sin marcas
+
+`SCM:Managed` filtra referencias `INSERT` con XData `SINCAL_MARCA_V1` antes de
+consultar sus atributos mediante ActiveX. No guarda una caché: cada consulta
+refleja copias, inserciones, borrados, restauraciones y cambios de metadatos.
+Los callbacks de sincronización y su protección del editor de bloques se
+mantienen sin cambios.
+
+`marcas_sc_discovery.lsp` separa las pruebas del filtro nativo de las que
+requieren ActiveX. No usa portapapeles ni guarda el dibujo.
+Cargar `MARCAS-SC.lsp` y después ese archivo. Definir
+`SINCAL_MARCAS_REPORT` como ruta absoluta del informe de texto.
+
+- `SCMF-FILTER` funciona sin ActiveX en Core Console. Requiere una copia en
+  `%TEMP%`, `SINCAL_MARCAS_FIXTURE=1` y `SINCAL_TEST_DWG` igual a su ruta exacta.
+  Prueba referencias de ambos tipos, Model/papel, capas apagadas, congeladas y
+  bloqueadas; exclusión de objetos sin XData y de otros tipos; referencias
+  añadidas, borradas/restauradas y retirada/reposición de XData. Compara el
+  resultado con un recorrido nativo sin filtro. Si el plano no tiene APPID,
+  prueba también la salida inmediata de `SCM:Managed`. Esperar `DONE failures=0`.
+- `SCMF-BENCHMARK` requiere AutoCAD completo: compara tres pasadas de un recorrido de todas las entidades
+  principales con tres consultas filtradas y verifica los mismos handles. Es
+  de solo lectura; mide el descubrimiento, no la duración completa del evento.
+- `SCMF-DISCOVERY` requiere AutoCAD completo, `SINCAL_MARCAS_FIXTURE=1` y `SINCAL_TEST_DWG` igual
+  a la ruta completa del DWG abierto dentro de `%TEMP%`. Crea referencias de
+  vista/despiece, Model y papel, capas apagadas/congeladas y casos de XData
+  ausente o inválida. Comprueba copia, borrado/restauración, retirada/reposición
+  de XData y exclusión de referencias anidadas. Esperar `DONE failures=0`.
+
+Core Console no ofrece los wrappers ActiveX necesarios para verificar
+`SCM:Metadata`, `SCM:MarkP` y los callbacks con marcas reales: el test nativo no
+afirma cubrirlos ni medir el tiempo del recorrido COM anterior.
+La restauración mediante `entdel` prueba la nueva consulta de entidades
+recuperadas. No sustituye las pruebas existentes de `UNDO/REDO`, campos reales
+y portapapeles en AutoCAD completo descritas más abajo.
+
 ## Plantilla dinámica V2
 
 `MARCA-SC`, Enter en la selección del modelo, importa

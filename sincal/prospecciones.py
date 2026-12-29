@@ -220,11 +220,61 @@ def parse_pages(pages: list[str], path="", sha256="", *, allow_empty=False) -> V
         ))
     from sincal.prospecciones_geoiberica import compare_model_maxima
     compare_model_maxima(pages, profiles)
+    if not profiles:
+        # Some reports print the individual tables as images but repeat every
+        # layer in a native summary. Keep the explicit arrangement boundaries.
+        for page_index, text in enumerate(pages, 1):
+            profiles.extend(parse_summary_profiles(text, page_index))
     if not profiles and not allow_empty:
         raise ValueError("No se reconocieron tablas de estratos Vs. Esta versión admite PDF con "
                          "columnas N°, Inicio, Final y Vs. Activa OCR para las tablas en imágenes. "
                          "Las disposiciones no reconocidas requieren revisión; no se inventan valores.")
     return VsReport(path, sha256, profiles, notices)
+
+
+def parse_summary_profiles(text: str, page: int) -> list[VsProfile]:
+    plain = normalized(text)
+    if not all(label in plain for label in ('resumen de resultados', 'arreglo', 'estratos', 'inicio', 'final', 'vs30')):
+        return []
+    body = re.split(r'resumen de resultados', text, maxsplit=1, flags=re.I)[1]
+    body = re.split(r'fuente\s*:', body, maxsplit=1, flags=re.I)[0]
+    row_pattern = re.compile(rf'(?:(?P<before>{NUMBER})\s+)?(?P<index>\d+)\s+'
+        rf'(?P<start>{NUMBER})\s+(?P<end>{NUMBER})\s+(?P<vs>{NUMBER})\s+'
+        rf'[IVX]+\s+[A-F](?:\s+(?P<after>{NUMBER}))?')
+    groups, current = [], None
+    for line in body.splitlines():
+        line = line.strip()
+        arrangement = re.fullmatch(r'\d+\s*[-–]\s*\d+', line)
+        if arrangement:
+            current = dict(name=re.sub(r'\s+', '', line).replace('–', '-'), rows=[], values=[], errors=[])
+            groups.append(current)
+        elif current is not None:
+            row = row_pattern.fullmatch(line)
+            if row:
+                current['rows'].append(VsLayer(int(row['index']), row['start'], row['end'], row['vs']))
+                current['values'].extend(row[key] for key in ('before', 'after') if row[key])
+            elif current['rows'] and re.fullmatch(NUMBER, line):
+                current['values'].append(line)
+            elif line and re.match(r'^\d', line):
+                current['errors'].append('Fila numérica del resumen no reconocida: ' + line)
+    result = []
+    for index, group in enumerate(groups, 1):
+        rows, values, errors = group['rows'], group['values'], group['errors']
+        if not rows:
+            continue
+        if len(values) != 1:
+            errors.append('El resumen no contiene un único Vs30 oficial para este arreglo.')
+        if sum(g['name'] == group['name'] for g in groups) != 1:
+            errors.append('Identificador de arreglo repetido en el resumen; asociación ambigua.')
+        if number(rows[-1].end) < 30:
+            errors.append('El resumen no contiene un perfil completo hasta 30 m.')
+        result.append(VsProfile(
+            key=f'p{page}-summary-{index}', name=f"Arreglo {group['name']}", page=page,
+            layers=rows, official_vs30=values[0] if len(values) == 1 else '', source_text=text,
+            source_format='summary-vs-v1', extraction_errors=errors,
+            extraction_warnings=['Datos extraídos de la tabla resumen; se conservan sus valores publicados.'],
+        ))
+    return result
 
 
 def compare_summary(report: VsReport, text: str, page: int):

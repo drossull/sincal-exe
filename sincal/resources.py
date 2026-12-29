@@ -54,10 +54,11 @@ class ResourceUpdatePlan:
     removed: tuple[str, ...]
     initial: bool
     source_commit: str = ""
+    cad_activation_pending: bool = False
 
     @property
     def has_changes(self) -> bool:
-        return bool(self.changed or self.removed)
+        return bool(self.changed or self.removed or self.cad_activation_pending)
 
 
 @dataclass(frozen=True)
@@ -84,14 +85,20 @@ def git_blob_sha(data: bytes) -> str:
     return digest.hexdigest()
 
 
-def _file_git_blob_sha(path: str, size: int, normalize_text: bool = False) -> str:
+def _resource_hash(data: bytes, expected: str) -> str:
+    return hashlib.sha256(data).hexdigest() if len(expected) == 64 else git_blob_sha(data)
+
+
+def _file_git_blob_sha(path: str, size: int, normalize_text: bool = False,
+                       *, sha256: bool = False) -> str:
     if normalize_text:
         with open(path, "rb") as source:
             data = source.read().replace(b"\r\n", b"\n")
-        return git_blob_sha(data)
+        return hashlib.sha256(data).hexdigest() if sha256 else git_blob_sha(data)
 
-    digest = hashlib.sha1()
-    digest.update(f"blob {size}\0".encode("ascii"))
+    digest = hashlib.sha256() if sha256 else hashlib.sha1()
+    if not sha256:
+        digest.update(f"blob {size}\0".encode("ascii"))
     with open(path, "rb") as source:
         while chunk := source.read(1024 * 1024):
             digest.update(chunk)
@@ -123,7 +130,7 @@ def _validate_resource_data(entry: ResourceEntry, data: bytes) -> None:
         raise ValueError(f"Tamaño inesperado para {entry.path}.")
     if len(data) > _max_size_for_path(entry.path):
         raise ValueError(f"{entry.path} excede el tamaño permitido.")
-    if git_blob_sha(data) != entry.sha:
+    if _resource_hash(data, entry.sha) != entry.sha:
         raise ValueError(f"El SHA de {entry.path} no coincide con GitHub.")
 
     extension = os.path.splitext(entry.path.lower())[1]
@@ -242,11 +249,47 @@ def distribution_manifest_revision(session=None) -> str:
     return _source_commit(response.json())
 
 
+def _manifest_tree(client) -> dict:
+    # The public CDN does not consume the REST API quota. Hashes still bind
+    # every download to this manifest, even if main advances during staging.
+    response = client.get(DISTRIBUTION_MANIFEST_URL, stream=True, **_fresh_request_options())
+    response.raise_for_status()
+    chunks, size = [], 0
+    for chunk in response.iter_content(chunk_size=65536):
+        size += len(chunk)
+        if size > 5 * 1024 * 1024:
+            raise ValueError("El manifiesto público excede el tamaño permitido.")
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    manifest = json.loads(data.decode("utf-8-sig"))
+    revision = _source_commit(manifest)
+    if manifest.get("schema") != 1 or not isinstance(manifest.get("resources"), dict):
+        raise ValueError("El manifiesto público de recursos no es válido.")
+    entries = []
+    for path, item in manifest["resources"].items():
+        path = _normalize_relative_path(path)
+        sha = str(item.get("sha256") or "") if isinstance(item, dict) else ""
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise ValueError(f"SHA-256 inválido para {path}.")
+        entries.append({"path": path, "sha": sha, "size": item.get("size"),
+                        "type": "blob", "mode": "100644"})
+    # This fingerprint identifies the fallback plan; it is not a Git tree ID.
+    return {"sha": git_blob_sha(data), "tree": entries, "source_commit": revision}
+
+
+def _rate_limited(response) -> bool:
+    return response.status_code == 429 or (
+        response.status_code == 403
+        and getattr(response, "headers", {}).get("X-RateLimit-Remaining") == "0")
+
+
 def _published_tree(client) -> tuple[dict, str]:
     response = client.get(
         distribution_api_url(f"commits/{quote(DISTRIBUTION_BRANCH, safe='')}"),
         **_fresh_request_options(),
     )
+    if _rate_limited(response):
+        return _manifest_tree(client), ""
     response.raise_for_status()
     commit = response.json()
     publication_commit = str(commit.get("sha") or "").lower()
@@ -254,6 +297,8 @@ def _published_tree(client) -> tuple[dict, str]:
     if any(re.fullmatch(r"[0-9a-f]{40}", value) is None for value in (publication_commit, tree_sha)):
         raise ValueError("GitHub no devolvió una revisión publicada válida.")
     response = client.get(_tree_url(tree_sha), headers=_headers(), timeout=REQUEST_TIMEOUT)
+    if _rate_limited(response):
+        return _manifest_tree(client), ""
     response.raise_for_status()
     tree = response.json()
     if tree.get("sha") != tree_sha:
@@ -262,6 +307,8 @@ def _published_tree(client) -> tuple[dict, str]:
 
 
 def _tree_source_commit(tree, publication_commit, client) -> str:
+    if "source_commit" in tree:
+        return _source_commit(tree)
     manifests = [item for item in tree.get("tree", []) if item.get("path") == "manifest.json"]
     if not manifests:
         return ""  # Compatibility with distributions predating the manifest.
@@ -296,7 +343,7 @@ def _entry_from_tree(raw: dict, publication_commit: str = "") -> ResourceEntry |
         return None
     path = _normalize_relative_path(path)
     sha = str(raw.get("sha") or "").lower()
-    if re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+    if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha) is None:
         raise ValueError(f"SHA inválido para {path}.")
     size = int(raw.get("size") or 0)
     if not 0 < size <= _max_size_for_path(path):
@@ -306,11 +353,13 @@ def _entry_from_tree(raw: dict, publication_commit: str = "") -> ResourceEntry |
 
 def _file_matches(entry: ResourceEntry, path: str) -> bool:
     extension = os.path.splitext(entry.path.lower())[1]
+    sha256 = len(entry.sha) == 64
     try:
         local_size = os.path.getsize(path)
-        if local_size == entry.size and _file_git_blob_sha(path, local_size) == entry.sha:
+        if local_size == entry.size and _file_git_blob_sha(path, local_size, sha256=sha256) == entry.sha:
             return True
-        return extension in TEXT_EXTENSIONS and _file_git_blob_sha(path, local_size, normalize_text=True) == entry.sha
+        return extension in TEXT_EXTENSIONS and _file_git_blob_sha(
+            path, local_size, normalize_text=True, sha256=sha256) == entry.sha
     except OSError:
         return False
 
@@ -361,8 +410,10 @@ def check_resource_updates(session=None) -> ResourceUpdatePlan:
     for entry in entries:
         if _is_lazy_resource(entry.path) and not _effective_resource_exists(entry):
             continue
+        # An interrupted loader/native-plugin activation is not evidence that
+        # every resource changed. Compare each CAD copy against the publication.
         cad_outdated = (integrated and entry.path.startswith(CAD_RESOURCE_PREFIXES)
-                        and (activation_pending or not _file_matches(entry, ruta_cad_usuario(*entry.path.split("/")))))
+                        and not _file_matches(entry, ruta_cad_usuario(*entry.path.split("/"))))
         if not _effective_file_matches(entry, previous_resources) or cad_outdated:
             changed.append(entry)
     removed = sorted(set(previous_resources) - paths)
@@ -377,6 +428,7 @@ def check_resource_updates(session=None) -> ResourceUpdatePlan:
         removed=tuple(removed),
         initial=not bool(state),
         source_commit=_tree_source_commit(payload, publication_commit, client),
+        cad_activation_pending=activation_pending,
     )
 
 
@@ -397,18 +449,20 @@ def _download_resource(entry: ResourceEntry, client) -> bytes:
                 data = source.read()
             # Windows installers can contain CRLF while Git publishes LF.
             # Preserve exact bytes whenever they already match the publication.
-            if (git_blob_sha(data) != entry.sha
+            if (_resource_hash(data, entry.sha) != entry.sha
                     and os.path.splitext(entry.path.lower())[1] in TEXT_EXTENSIONS):
                 data = data.replace(b"\r\n", b"\n")
-            if git_blob_sha(data) == entry.sha:
+            if _resource_hash(data, entry.sha) == entry.sha:
                 _validate_resource_data(entry, data)
                 return data
         except OSError:
             pass
 
-    # Both URLs are immutable. CDN downloads avoid spending the unauthenticated
-    # GitHub API quota once per file for teams sharing an Internet connection.
-    if entry.publication_commit:
+    # Normal downloads use immutable revisions. The quota fallback uses main,
+    # but its planned SHA-256 must match before any staged file is installed.
+    if len(entry.sha) == 64:
+        url = _raw_url(entry.path)
+    elif entry.publication_commit:
         if re.fullmatch(r"[0-9a-f]{40}", entry.publication_commit) is None:
             raise ValueError("La revisión de descarga no es válida.")
         url = _raw_url(entry.path, entry.publication_commit)
@@ -517,6 +571,41 @@ def _cad_state_path() -> str:
     return ruta_cad_usuario(".sincal_resources.json")
 
 
+def materialize_revision_grip() -> tuple[str, ...]:
+    """Installed binaries travel with releases, never the remote resource feed."""
+    source_dir = ruta_recurso_instalado("native", "revision-grip")
+    if not os.path.isdir(source_dir):
+        source_dir = ruta_recurso_instalado("src", "Sincal.RevisionGrip", "bin", "distribution")
+    if not os.path.isdir(source_dir):
+        return ()
+    copied = []
+    for name in sorted(os.listdir(source_dir)):
+        if not re.fullmatch(r"Sincal\.RevisionGrip\.(?:AutoCAD\.R\d+\.\d+|ZWCAD\.20\d{2})\.dll", name):
+            continue
+        source = os.path.join(source_dir, name)
+        if not os.path.isfile(source):
+            continue
+        with open(source, "rb") as stream:
+            data = stream.read()
+        target = ruta_cad_usuario(name)
+        try:
+            with open(target, "rb") as stream:
+                if stream.read() == data:
+                    continue
+        except FileNotFoundError:
+            pass
+        try:
+            _atomic_write(target, data)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"No se pudo activar {name}: Windows denegó el reemplazo de la DLL. "
+                "Cierra AutoCAD y ZWCAD y vuelve a preparar la integración CAD. "
+                "Los recursos ya verificados se conservan y no necesitan descargarse otra vez."
+            ) from exc
+        copied.append(name)
+    return tuple(copied)
+
+
 def materialize_cad_resources() -> tuple[str, ...]:
     pending = _cad_activation_pending_path()
     _atomic_write(pending, b"CAD activation pending\n")
@@ -567,6 +656,7 @@ def materialize_cad_resources() -> tuple[str, ...]:
     payload = json.dumps({"resources": active}, indent=2, ensure_ascii=False).encode("utf-8")
     _atomic_write(_cad_state_path(), payload)
     write_cad_loaders(active)
+    copied.extend(materialize_revision_grip())
     os.remove(pending)
     return tuple(copied)
 

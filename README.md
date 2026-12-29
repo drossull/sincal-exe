@@ -169,11 +169,11 @@ se incluyen con la aplicación. La animación conserva su rótulo Pressura.
 
 Este módulo envía una orden autónoma, de forma secuencial, a los dibujos CAD abiertos y espera tanto la recepción como el término antes de cambiar de plano. Cada transición vuelve a adquirir el documento activo, espera que la pila de comandos quede ociosa y reintenta los rechazos COM transitorios sin duplicar la orden. Por seguridad no ejecuta si detecta varias instancias o versiones de AutoCAD/ZWCAD abiertas. El glosario visible incluye `BV`, `DL2`, `P0`, `PURGEALL`, `SETUP-A1`, `ST0`/`STO`, `W08`, `ZE`, `PLOTYA`, `VPTOGGLE` y `LAYORIGIN`. `VPTOGGLE` alterna la visibilidad de la capa `Viewport layer` y no requiere respuestas posteriores. También puedes escribir un comando nativo, como `_QSAVE`, si confirmas que termina por sí solo y no solicita puntos, opciones ni respuestas. El campo acepta únicamente el nombre del comando, sin parámetros ni expresiones LISP. Usa Cancelar si necesitas detener el recorrido. Para carpetas grandes, prefiere el procesamiento desde CMD, que aísla cada DWG mediante el motor elegido en Diagnóstico.
 
-### Limpiar escalas sin uso
+### Conservar las escalas durante la limpieza
 
-`PURGEALL` elimina también las escalas no utilizadas mediante
-`-SCALELISTEDIT` → `Delete` → `*`, sin restablecer la lista predeterminada.
-El CAD conserva la escala actual y las referenciadas por objetos anotativos.
+`PURGEALL` no elimina ni restablece registros de escala, incluidos los que
+no estén en uso. SINCAL-ESCALAS y el arranque solo añaden escalas ausentes;
+conservan la identidad y proporción de las existentes.
 Se aplica tanto al LISP/Comandos en vivo como al procesamiento por lotes.
 El LISP no guarda automáticamente; los scripts por lotes sí guardan el DWG.
 Guarda una copia antes de limpiar.
@@ -485,7 +485,7 @@ de preparación, registros y `pasarela-module-build.json` son salidas internas.
 #### Edición de propiedades
 
 - Abre **Editor DWGPROPS**, selecciona una carpeta y espera la lectura de sus DWG (sin subcarpetas, hasta 500 archivos).
-- Requiere Windows y AutoCAD 2025 o 2027 con Core Console y el conector DWGPROPS correspondiente. El selector permite elegir la versión disponible; no usa COM, los dibujos abiertos del usuario ni ZWCAD.
+- Requiere Windows y AutoCAD 2025, 2026 o 2027 con Core Console y el conector DWGPROPS correspondiente. El selector permite elegir la versión disponible; no usa COM, los dibujos abiertos del usuario ni ZWCAD.
 - Selecciona un archivo para editarlo individualmente o varios para aplicar cambios comunes. El buscador y **Seleccionar visibles** permiten preparar un lote específico.
 - Los valores diferentes se indican como tales. Solo las propiedades marcadas se modifican; un valor vacío no equivale a eliminar. Puedes crear propiedades o marcar su eliminación.
 - Confirma la lista de planos y cambios antes de guardar. Se edita una copia temporal, se reabre para verificarla y se crea un respaldo en `SINCAL_Backups/<ejecución>` junto al original antes de reemplazarlo.
@@ -494,8 +494,15 @@ de preparación, registros y `pasarela-module-build.json` son salidas internas.
 - Los archivos cuyos valores ya coinciden se muestran como **Sin cambios**: se verifica que el original siga intacto, pero no se inicia CAD ni se crea un respaldo o se reescribe ese DWG innecesariamente.
 - Cancelar se atiende entre dibujos. El conector reabre cada archivo guardado, comprueba propiedades, formato DWG e inventario de entidades y señala que cerró las bases de datos. Un timeout anterior a esa confirmación nunca reemplaza el original. Los registros se consultan en el historial de ejecuciones de Home.
 - Las propiedades estándar de DWGPROPS y las propiedades personalizadas no marcadas se conservan. La actualización visual de los FIELD depende de la evaluación de campos del propio DWG al abrir o regenerar.
-- Prueba nativa optativa (usa únicamente copias temporales de fixtures del repositorio): define `SINCAL_TEST_NATIVE_DWGPROPS=1` y ejecuta `python -m pytest tests/test_dwgprops_native.py -q`. Requiere conectores compilados y firmados en `src/Sincal.DwgProps/bin/2025` y `2027`. La compilación del instalador los firma e incluye automáticamente.
+- Prueba nativa optativa (usa únicamente copias temporales de fixtures del repositorio): define `SINCAL_TEST_NATIVE_DWGPROPS=1` y ejecuta `python -m pytest tests/test_dwgprops_native.py -q`. Requiere conectores compilados y firmados en `src/Sincal.DwgProps/bin/2025`, `2026` y `2027`. La compilación del instalador los firma e incluye automáticamente.
 
 El repositorio de desarrollo puede ser privado. El canal público contiene únicamente recursos autorizados y binarios de release; no recibe fuentes Python/.NET ni secretos. Protege `main`, limita el acceso de escritura y conserva la revisión de los LISPs y scripts, ya que son código ejecutable.
 
 Los registros locales están en `%LOCALAPPDATA%\SINCAL\logs\sincal.log` y los incidentes estructurados en `%LOCALAPPDATA%\SINCAL\diagnostics\incidents.jsonl`. Ninguno se transmite automáticamente. Si los comandos CAD no aparecen, actualiza recursos, ejecuta Diagnóstico, vuelve a preparar la integración y reinicia CAD. Si una descarga falla, revisa conexión, proxy y antivirus antes de reintentar.
+
+
+### Registro Geotecnia Chile y resumen Vs
+
+Estratigrafía admite columnas nativas de Geotecnia Chile con cotas, espesores y ensayos SPT publicados. La recuperación ausente se conserva vacía y se indica como no publicada: no se dibuja una curva de cero ni se calcula desde las fotografías. Las mezclas de materiales requieren confirmar el hatch antes de insertar. La identidad, cotas y columnas ambiguas bloquean la extracción.
+
+Perfiles geofísicos admite resúmenes con arreglos identificados y tablas completas, conservando el Vs30 oficial. Guardar reconocimiento conserva también los perfiles geofísicos cargados. Las figuras raster con Vs junto a estratos todavía requieren cotejo documental; el lector de figuras vectoriales no interpreta sus píxeles como cifras.

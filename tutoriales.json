@@ -277,6 +277,34 @@
       "notas": ["Conserva las 16 columnas y su orden: Cant., diámetro, Long., Pos, Calidad, Forma, Peso/ud, Peso, A max, A min, B max, B min, C max, C min, TOTAL MIN y TOTAL MAX. Forma se muestra como código; no se convierten unidades ni se agrupan marcas.", "Omite el encabezado del informe, separadores y encabezados repetidos. Conserva el total declarado y coloca kg junto al peso, no en A max. Rechaza filas incompletas o desconocidas para evitar una importación parcial.", "Importa TENSIONES si falta; si ya existe, respeta su definición en el dibujo. Conserva sus fuentes, colores, alineaciones y bordes, ajustando los anchos al contenido. La tabla se orienta según los ejes WCS.", "Permite celdas vacías y comillas CSV; no admite campos entre comillas que ocupen varias líneas. Los valores se insertan como texto literal para conservar códigos y precisión del origen.", "Funciona en el espacio actual, no modifica el CSV y no guarda automáticamente el DWG. UNDO permite deshacer la inserción. No hay vínculo automático con el archivo: una nueva importación crea otra tabla."],
       "tags": ["csv", "xsr", "tekla", "armaduras", "tabla", "tensiones"]
     },
+    "WPO": {
+      "titulo": "Crear WIPEOUT desde la geometría dibujada",
+      "descripcion": "Reconstruye el contorno exterior principal de las áreas dibujadas y conserva sus entrantes. No necesitas dibujar ni unir previamente una polilínea cerrada.",
+      "pasos": [
+        "Escribe WPO y selecciona toda la geometría del conjunto, incluidos sus extremos; también puedes preseleccionarla.",
+        "Se toman líneas, polilíneas 2D, arcos, círculos y elipses. Se ignoran textos, cotas, bloques, sombreados, viewports y WIPEOUT existentes.",
+        "El comando divide los cruces y sigue el borde exterior del conjunto principal. Las prolongaciones sueltas de ejes no agrandan la máscara.",
+        "La máscara se crea en la capa actual debajo de los objetos seleccionados. Revisa el contorno; UNDO deshace la operación."
+      ],
+      "notas": [
+        "En la referencia de Barrancón abarca tablero, estribos, aletas y ambas losas de acceso. Conserva las concavidades y cubre los huecos interiores.",
+        "Las líneas pueden ser entidades separadas, pero juntas deben delimitar áreas. Se unen sólo diferencias numéricas diminutas: no se inventan cierres de huecos grandes. Si hay varios conjuntos separados se toma el borde exterior de mayor área; selecciona por separado otros conjuntos que quieras enmascarar.",
+        "No identifica semánticamente un puente: otras líneas que formen áreas conectadas pueden influir en el borde. Selecciona la geometría física correspondiente y revisa el resultado.",
+        "Dentro de un bloque, abre su editor y selecciona sus entidades. Las referencias de bloque se excluyen; no se explotan ni se recorren. Las anotaciones seleccionadas quedan visibles, pero no influyen en el contorno.",
+        "Las curvas se aproximan mediante tangentes cada 2 grados de parámetro como máximo. Las polilíneas con ancho usan su eje geométrico. Límite de 50000 puntos de entrada, 2048 vértices de salida y complejidad limitada de intersecciones.",
+        "La geometría debe ser plana y paralela al XY del UCS actual; se conserva la elevación. No admite splines, mallas ni polilíneas 3D o ajustadas con Fit/Spline.",
+        "No guarda el DWG, no cambia WIPEOUTFRAME ni desbloquea capas. No hay vínculo automático: si cambia la geometría, vuelve a crear la máscara."
+      ],
+      "tags": [
+        "wipeout",
+        "máscara",
+        "contorno",
+        "puente",
+        "polilínea",
+        "círculo",
+        "elipse"
+      ]
+    },
     "OF2": {
       "titulo": "Offset a ambos lados de un eje",
       "descripcion": "Genera contornos paralelos a ambos lados de una línea o curva, conservando el objeto original.",
@@ -295,12 +323,12 @@
       "titulo": "Eliminar viñetas y purgar",
       "descripcion": "Elimina las inserciones de bloques cuyo nombre comienza con VIÑETA en Modelo y todos los layouts del dibujo actual; después ejecuta el LISP PURGEALL.",
       "pasos": ["Guarda una copia de seguridad antes de limpiar.", "Escribe VG. No pide selección ni confirmación adicional.", "Revisa el recuento de eliminadas y omitidas; guarda el DWG cuando estés conforme."],
-      "notas": ["Coincide con el prefijo VIÑETA, sin distinguir mayúsculas: VIÑETA G130, VIÑETA G131, etc. Reconoce el nombre efectivo de bloques dinámicos.", "No desbloquea capas, no modifica referencias externas y no elimina viñetas anidadas en otros bloques.", "PURGEALL se ejecuta incluso si no encuentra viñetas. Limpia definiciones y escalas no utilizadas; no guarda automáticamente. UNDO permite deshacer la operación."],
+      "notas": ["Coincide con el prefijo VIÑETA, sin distinguir mayúsculas: VIÑETA G130, VIÑETA G131, etc. Reconoce el nombre efectivo de bloques dinámicos.", "No desbloquea capas, no modifica referencias externas y no elimina viñetas anidadas en otros bloques.", "PURGEALL se ejecuta incluso si no encuentra viñetas. Limpia definiciones sin uso y conserva todas las escalas; no guarda automáticamente. UNDO permite deshacer la operación."],
       "tags": ["viñeta", "bloque", "purga"]
     },
     "PURGEALL": {
       "titulo": "Limpieza profunda del dibujo",
-      "descripcion": "Ejecuta AUDIT, purga definiciones y aplicaciones registradas sin uso, encuadra y guarda.",
+      "descripcion": "Purga definiciones y aplicaciones registradas sin uso, conservando todas las escalas.",
       "pasos": ["Guarda una copia.", "Escribe PURGEALL y espera a que termine."],
       "notas": ["Para carpetas completas usa el botón Purgar."],
       "tags": ["purge", "audit", "limpiar"]
@@ -321,7 +349,7 @@
     },
     "SINCAL-ESCALAS": {
       "titulo": "Crear escalas para modelo en metros",
-      "descripcion": "Recrea escalas desde 1:5 hasta 1:1000 calibradas para layouts en milímetros y modelo en metros.",
+      "descripcion": "Añade las escalas ausentes desde 1:5 hasta 1:1000 para modelo en metros; conserva las existentes y sus proporciones.",
       "pasos": ["Escribe SINCAL-ESCALAS.", "Asigna la escala deseada a los viewports."],
       "notas": ["Startup ya intenta crear estas escalas al abrir cada dibujo."],
       "tags": ["scale", "viewport", "metros"]
@@ -330,7 +358,7 @@
       "titulo": "Conservar una sola escala anotativa",
       "descripcion": "Detecta las escalas anotativas presentes en los objetos seleccionados y conserva la que elijas.",
       "pasos": ["Selecciona objetos anotativos o escríbelos cuando el comando lo solicite.", "Escribe SEL-SC.", "Elige por número la escala que deseas conservar."],
-      "notas": ["La escala elegida se asigna a todos los objetos anotativos válidos antes de quitar las demás.", "Los objetos no anotativos se omiten y la operación queda en un solo Deshacer."],
+      "notas": ["Solo elimina escalas sobrantes en objetos que ya tengan la escala elegida. No añade escalas ni recrea representaciones.", "Los objetos con una sola escala, sin la elegida, no anotativos o en capas bloqueadas quedan intactos. Si no hay escalas sobrantes, no modifica nada.", "Enter o Esc cancela sin cambios. Verifica las escalas resultantes y la geometría de la representación conservada; ante un fallo revierte la operación. Un solo Deshacer restaura las escalas eliminadas.", "Conservar solo una escala puede ocultar los objetos en viewports que necesiten otra. SEL-SC no cambia la escala de la vista ni ANNOALLVISIBLE ni ANNOAUTOSCALE."],
       "tags": ["annotative", "scale", "annotation", "limpiar"]
     },
     "ST0": {
@@ -437,6 +465,20 @@
       "pasos": ["Escribe REVISAR-MARCAS.", "Lee el resumen; F2 muestra el detalle.", "Usa REASIGNAR-MARCA para registrar rótulos antiguos, o ACTUALIZAR-MARCAS para reparar campos de rótulos registrados."],
       "notas": ["Sin registro no significa necesariamente que un campo antiguo esté roto: significa que aún no tiene la identidad gestionada por SINCAL.", "No modifica ni guarda el dibujo. No recorre bloques anidados o referencias externas."],
       "tags": ["armaduras", "revisar", "diagnóstico", "campos"]
+    },
+    "REV-EDIT": {
+      "titulo": "Editar revisiones desde la viñeta",
+      "descripcion": "Abre la cuadrícula de revisiones desde un pinzamiento de la viñeta o mediante REV-EDIT, sin entrar al bloque.",
+      "pasos": ["Instala el complemento de revisiones correspondiente a tu versión de AutoCAD o ZWCAD y prepara la integración CAD.", "Selecciona la viñeta y pulsa su pinzamiento de edición, o ejecuta REV-EDIT y selecciona la viñeta.", "Edita las celdas. Las celdas vinculadas modifican su propiedad DWGPROPS y conservan el Field.", "Si corresponde, marca los otros dibujos abiertos donde aplicar la tabla completa, incluido su historial.", "Pulsa Aplicar, revisa el resultado por dibujo y guarda los DWG cuando corresponda."],
+      "notas": ["Requiere el complemento binario: actualizar solo los LISPs no instala el editor ni el pinzamiento.", "Los destinos se limitan a los dibujos abiertos en esa misma sesión CAD. Los incompatibles no se modifican.", "Se conserva el formato de destino. Los Fields siguen vinculados y las propiedades DWG afectan a todos los textos que las referencian.", "Las inserciones que compartan una definición de viñeta ven los mismos cambios. No guarda ni cierra dibujos automáticamente."],
+      "tags": ["revisiones", "viñeta", "pinzamiento", "dwgprops", "tabla"]
+    },
+    "PROPS-EDIT": {
+      "titulo": "Propiedades personalizadas en dibujos abiertos",
+      "descripcion": "Abre la pestaña Propiedades personalizadas del editor nativo; también está disponible desde REV-EDIT.",
+      "pasos": ["Abre el dibujo cuyos valores quieres usar como base y ejecuta PROPS-EDIT. No hace falta seleccionar una viñeta.", "Marca las propiedades que quieras unificar y edita sus valores. Las demás propiedades se conservan; un valor vacío marcado deja el contenido vacío.", "Selecciona los dibujos abiertos donde aplicar esos valores. También pueden recibirlos dibujos sin tabla de revisiones.", "Pulsa Aplicar propiedades, revisa el resultado por dibujo y guarda cuando corresponda."],
+      "notas": ["Se crean o actualizan sólo las propiedades marcadas y se refrescan sus campos vinculados. No se copia el historial de revisiones ni se guardan los dibujos automáticamente.", "Requiere el complemento nativo actualizado para AutoCAD o ZWCAD. Actualizar sólo los LISPs no incorpora esta pestaña.", "Comprueba la selección antes de aplicar datos particulares como Nombre_Plano. No se eliminan ni renombran propiedades."],
+      "tags": ["propiedades", "dwgprops", "planos", "estándar"]
     },
     "CUSTOM-PROPS": {
       "titulo": "Editar propiedades de viñeta",

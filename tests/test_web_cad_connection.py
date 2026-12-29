@@ -43,3 +43,32 @@ def test_timeout_only_targets_probe():
 def test_bad_response():
     with patch('sincal.web.cad_connection.subprocess.run',return_value=Mock(returncode=0,stdout='invalid')):
         assert connection_status()['status']=='unavailable'
+
+
+@pytest.mark.parametrize('operation', ['probe', 'execute'])
+def test_autocad_2026_connects_when_generic_progid_points_to_another_version(operation, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from sincal.web import cad_probe, cad_worker
+
+    app = Mock()
+    app.HWND = 2026
+    app.Documents.Count = 0
+    client = Mock()
+    client.GetObject.return_value.ExecQuery.return_value = [SimpleNamespace(Name='acad.exe')]
+    def active(identifier):
+        if identifier == 'AutoCAD.Application.25.1':
+            return app
+        raise RuntimeError('This AutoCAD version is not running')
+    client.GetActiveObject.side_effect = active
+    monkeypatch.setitem(sys.modules, 'win32com', SimpleNamespace(client=client))
+    monkeypatch.setitem(sys.modules, 'win32com.client', client)
+    monkeypatch.setitem(sys.modules, 'pythoncom', Mock())
+    if operation == 'probe':
+        result = cad_probe.probe()
+        assert result['status'] == 'no_document'
+        assert result['instance'] == '2026'
+    else:
+        assert cad_worker.active_application() is app
+    client.Dispatch.assert_not_called()
+    client.DispatchEx.assert_not_called()

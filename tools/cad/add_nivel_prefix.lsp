@@ -1,0 +1,38 @@
+;;; Author once on a disposable copy of the master, then validate before replacing it.
+;;; Load UPDATEBLOCK.lsp first to reuse its native FIELD expansion helper.
+;;; PREFIJO is invisible; its field shares NIVEL geometry and dynamic actions.
+;;; A single space is required: AutoCAD renders a truly empty property as ----.
+(vl-load-com)
+(defun SNP:Author (/ doc util name ss i en d base level data clean skip pair prefix
+                       ext fields field code combined SUB:nbInvalid SUB:nbTargets SUB:nbLeaves)
+ (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)) util (vla-get-Utility doc))
+(foreach name '("NIVEL" "NIVEL_MM")
+ (command-s "_.BEDIT" name)
+ (if (ssget "_X" '((0 . "ATTDEF") (2 . "PREFIJO")))
+   (progn (princ "PREFIJO already exists; abort without saving.") (exit)))
+ (setq ss (ssget "_X" '((0 . "ATTDEF"))))
+ (repeat (setq i (sslength ss))
+  (setq en (ssname ss (setq i (1- i))) d (entget en))
+  (cond ((= "BASE" (cdr (assoc 2 d))) (setq base en))
+        ((= "NIVEL" (cdr (assoc 2 d))) (setq level en))))
+ (setq data (entget base) clean nil skip nil)
+ (foreach pair data
+  (cond ((= 102 (car pair)) (setq skip (/= "}" (cdr pair))))
+        ((or skip (member (car pair) '(-1 5 330 360))) nil)
+        ((= 2 (car pair)) (setq clean (cons '(2 . "PREFIJO") clean)))
+        ((= 3 (car pair)) (setq clean (cons '(3 . "PREFIJO (S.F., REF.; espacio para omitir)") clean)))
+        ((= 1 (car pair)) (setq clean (cons '(1 . " ") clean)))
+        (T (setq clean (cons pair clean)))))
+ (entmake (reverse clean))
+ (setq prefix (vlax-ename->vla-object (entlast)))
+ (setq ext (cdr (assoc 360 (entget level))) fields (dictsearch ext "ACAD_FIELD") field (dictsearch (cdr (assoc -1 fields)) "TEXT"))
+ (setq SUB:nbInvalid nil SUB:nbTargets nil SUB:nbLeaves nil)
+ (setq code (SUB:NivelField (cdr (assoc -1 field)) 0 util))
+ (if (/= "_text" (cdr (assoc 1 field))) (setq code (strcat "%<" code ">%")))
+ (if SUB:nbInvalid (progn (princ "Invalid source field; abort without saving.") (exit)))
+ (setq combined (strcat "%<\\AcObjProp.16.2 Object(%<\\_ObjId " (vla-GetObjectIdString util prefix :vlax-false) ">%,1).TextString>% " code))
+ (vla-put-TextString (vlax-ename->vla-object level) combined)
+ (command-s "_.BCLOSE" "_Save")
+ (command-s "_.ATTSYNC" "_Name" name)
+ (princ (strcat "\nUpdated " name)))
+ (princ))

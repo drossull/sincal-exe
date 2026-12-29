@@ -22,7 +22,7 @@
       (c:PURGEALL)
       (setq first-pass
         (and (sincal:test-scale-present-p "SINCAL_TEST_CURRENT")
-             (not (sincal:test-scale-present-p "SINCAL_TEST_UNUSED"))
+             (sincal:test-scale-present-p "SINCAL_TEST_UNUSED")
              (= (getvar "CANNOSCALE") "SINCAL_TEST_CURRENT")
              (= (getvar "CMDECHO") 0)
              (equal before (entget entity))))
@@ -30,7 +30,7 @@
       (c:PURGEALL)
       (setq second-pass
         (and (sincal:test-scale-present-p "SINCAL_TEST_CURRENT")
-             (not (sincal:test-scale-present-p "SINCAL_TEST_UNUSED"))
+             (sincal:test-scale-present-p "SINCAL_TEST_UNUSED")
              (= (getvar "CANNOSCALE") "SINCAL_TEST_CURRENT")
              (= (getvar "CMDECHO") 1)
              (equal before (entget entity))))
