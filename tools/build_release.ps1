@@ -147,13 +147,19 @@ function Invoke-AutoCAD2025PluginBuild([string]$ProjectRoot) {
 
 function Invoke-DwgPropsBuild([string]$ProjectRoot) {
     $project = Join-Path $ProjectRoot 'src\Sincal.DwgProps\Sincal.DwgProps.csproj'
-    foreach ($year in @(2025, 2027)) {
+    foreach ($year in $dwgYears) {
         if (Test-ComponentReceipt $dwgComponents[$year]) { continue }
         $cadDirectory = if ($year -eq 2025) { $AutoCAD2025SdkDir } else { Join-Path $env:ProgramFiles "Autodesk\AutoCAD $year" }
         if (-not (Test-Path -LiteralPath (Join-Path $cadDirectory 'acdbmgd.dll'))) {
             throw "Falta el SDK instalado de AutoCAD $year para el conector DWGPROPS."
         }
-        $framework = if ($year -eq 2025) { 'net8.0-windows' } else { 'net10.0-windows' }
+        $framework = if ($year -le 2026) { 'net8.0-windows' } else { 'net10.0-windows' }
+        $runtimeConfig = Join-Path $cadDirectory 'acdbmgd.runtimeconfig.json'
+        if (Test-Path -LiteralPath $runtimeConfig) {
+            $runtime = (Get-Content -LiteralPath $runtimeConfig -Raw | ConvertFrom-Json).runtimeOptions.tfm
+            if ($runtime -notmatch '^net\d+\.0$') { throw "Runtime de AutoCAD $year no compatible: $runtime" }
+            $framework = "$runtime-windows"
+        }
         & dotnet build $project -c Release -t:Rebuild "-p:AutoCADDir=$cadDirectory" "-p:CadTargetFramework=$framework" -o (Join-Path $ProjectRoot "src\Sincal.DwgProps\bin\$year") --nologo
         if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar DWGPROPS para AutoCAD $year." }
     }
@@ -302,7 +308,7 @@ function Assert-AppPayloadContents([string]$Path) {
             throw 'El paquete no contiene la extensión del Explorador.'
         }
         if ($DesktopWeb) {
-            foreach ($year in @(2025, 2027)) {
+            foreach ($year in $dwgYears) {
                 if ("native/dwgprops/$year/Sincal.DwgProps.dll" -notin $entries) { throw "Falta el conector DWGPROPS $year." }
             }
         }
@@ -363,7 +369,7 @@ function New-ReleasePayloads(
     Copy-Item $DistExe (Join-Path $appStage 'SINCAL.exe') -Force
     if ($DesktopWeb) {
         Copy-Item (Join-Path $ProjectRoot 'shell_build\Release\SincalShell.dll') (Join-Path $appStage 'SincalShell.dll') -Force
-        foreach ($year in @(2025, 2027)) {
+        foreach ($year in $dwgYears) {
             $target = Join-Path $appStage "native\dwgprops\$year"
             New-Item -ItemType Directory -Path $target -Force | Out-Null
             Copy-Item (Join-Path $ProjectRoot "src\Sincal.DwgProps\bin\$year\Sincal.DwgProps.dll") $target
@@ -515,8 +521,12 @@ if ($LASTEXITCODE -ne 0) { throw 'No se pudo identificar la herramienta .NET.' }
 $pluginComponent = New-ComponentReceipt -Name 'autocad-2025' `
     -Inputs (@((Join-Path $projectRoot 'src\Sincal.AutoCAD2025')) + @(Get-CadSdkInputs 2025 -AutoCAD2025SdkDir $AutoCAD2025SdkDir)) `
     -Outputs @($pluginDll) -Context $nativeContext
+$dwgYears = @(2025, 2027)
+if (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Autodesk\AutoCAD 2026\acdbmgd.dll')) {
+    $dwgYears = @(2025, 2026, 2027)
+}
 $dwgComponents = @{}
-foreach ($year in @(2025, 2027)) {
+foreach ($year in $dwgYears) {
     $dwgComponents[$year] = New-ComponentReceipt -Name "dwgprops-$year" `
         -Inputs (@((Join-Path $projectRoot 'src\Sincal.DwgProps')) + @(Get-CadSdkInputs $year -AutoCAD2025SdkDir $AutoCAD2025SdkDir)) `
         -Outputs @((Join-Path $projectRoot "src\Sincal.DwgProps\bin\$year\Sincal.DwgProps.dll")) -Context $nativeContext
@@ -611,7 +621,7 @@ if (-not $SkipSigning) {
     }
     if ($DesktopWeb) {
         Sign-File -Path (Join-Path $projectRoot 'shell_build\Release\SincalShell.dll') -Certificate $certificate
-        foreach ($year in @(2025, 2027)) {
+        foreach ($year in $dwgYears) {
             Sign-File -Path (Join-Path $projectRoot "src\Sincal.DwgProps\bin\$year\Sincal.DwgProps.dll") -Certificate $certificate
         }
     }

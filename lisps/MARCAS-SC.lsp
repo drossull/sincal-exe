@@ -645,12 +645,19 @@
   (princ))
 ;;; Los callbacks de objeto solo marcan trabajo pendiente. Nunca escriben en
 ;;; el objeto que AutoCAD esta notificando ni ejecutan comandos interactivos.
-(defun SCM:Managed (/ layout obj out)
-  (vlax-for layout (vla-get-Layouts (SCM:Doc))
-    (vlax-for obj (vla-get-Block layout)
-      (if (and (= "AcDbBlockReference" (vla-get-ObjectName obj))
-               (SCM:Metadata obj) (SCM:MarkP obj))
-        (setq out (cons obj out)))))
+(defun SCM:Managed (/ ss i obj out)
+  ;; Filter in the native database before crossing ActiveX. _X includes model
+  ;; and paper space, including hidden/frozen layers, but not nested inserts.
+  ;; Do not cache this result: COPY/PASTE, UNDO and external inserts can change
+  ;; the managed references between calls without notifying our old owners.
+  (if (and (tblsearch "APPID" "SINCAL_MARCA_V1")
+           (setq ss (ssget "_X" '((0 . "INSERT") (-3 ("SINCAL_MARCA_V1"))))))
+    (progn
+      (setq i 0)
+      (repeat (sslength ss)
+        (setq obj (vlax-ename->vla-object (ssname ss i)) i (1+ i))
+        (if (and (SCM:Metadata obj) (SCM:MarkP obj))
+          (setq out (cons obj out))))))
   out)
 (defun SCM:OnObjectChanged (owner reactor params)
   (if (not SCM:busy) (setq SCM:pending T)))

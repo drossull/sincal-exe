@@ -13,7 +13,7 @@ from inspect_viewport_copies import inspect, digest
 
 @pytest.mark.skipif(not all(os.environ.get(k) for k in ('SINCAL_TEST_VIEWPORT_DWG','SINCAL_TEST_VIEWPORT_BOOTSTRAP')),
                     reason='Requires explicit drawing pair; disposable copies only')
-@pytest.mark.parametrize('year',[2025,2027])
+@pytest.mark.parametrize('year',[2025,2026,2027])
 def test_heterogeneous_batch_preserves_viewports(tmp_path,year):
     source=Path(os.environ['SINCAL_TEST_VIEWPORT_DWG'])
     bootstrap=Path(os.environ['SINCAL_TEST_VIEWPORT_BOOTSTRAP'])

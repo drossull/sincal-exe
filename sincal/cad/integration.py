@@ -65,11 +65,18 @@ def registrar_ruta_cad_usuario() -> tuple[str, ...]:
             if PROFILE_MARKER not in path.lower():
                 continue
             for value_name in ("ACAD", "TRUSTEDPATHS"):
-                try:
-                    if _append_path_value(key, value_name, RUTA_CAD_USUARIO):
-                        updated.append(f"{path}::{value_name}")
-                except OSError:
-                    continue
+                directories = [RUTA_CAD_USUARIO]
+                if value_name == "TRUSTEDPATHS":
+                    # AutoCAD does not trust subdirectories implicitly.
+                    directories.extend(os.path.join(RUTA_CAD_USUARIO, name) for name in ("lisps", "startup"))
+                changed = False
+                for directory in directories:
+                    try:
+                        changed = _append_path_value(key, value_name, directory) or changed
+                    except OSError:
+                        continue
+                if changed:
+                    updated.append(f"{path}::{value_name}")
     return tuple(updated)
 
 

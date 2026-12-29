@@ -42,6 +42,8 @@ function Save-ComponentReceipt($Component) {
 
 function Get-CadSdkInputs([int]$Year, [string]$AutoCAD2025SdkDir = '') {
     $folder = if ($Year -eq 2025 -and $AutoCAD2025SdkDir) { $AutoCAD2025SdkDir } else { Join-Path $env:ProgramFiles "Autodesk\AutoCAD $Year" }
+    $runtimeConfig = Join-Path $folder 'acdbmgd.runtimeconfig.json'
+    if (Test-Path -LiteralPath $runtimeConfig) { $runtimeConfig }
     return @('acdbmgd.dll', 'accoremgd.dll', 'acmgd.dll', 'AcWindows.dll', 'AdWindows.dll') |
         ForEach-Object { Join-Path $folder $_ }
 }

@@ -270,6 +270,12 @@ La vista previa y la inserción mantienen profundidades reales, textos RomanD
 anotativos de 2,5 mm y la escala anotativa activa. Antes de insertar se debe
 cotejar la extracción y la asignación de hatch con el informe original.
 
+### Registro Geotecnia Chile y resumen Vs
+
+Estratigrafía admite columnas nativas de Geotecnia Chile con cotas, espesores y ensayos SPT publicados. La recuperación ausente se conserva vacía y se indica como no publicada: no se dibuja una curva de cero ni se calcula desde las fotografías. Las mezclas de materiales requieren confirmar el hatch antes de insertar. La identidad, cotas y columnas ambiguas bloquean la extracción.
+
+Perfiles geofísicos admite resúmenes con arreglos identificados y tablas completas, conservando el Vs30 oficial. Guardar reconocimiento conserva también los perfiles geofísicos cargados. Las figuras raster con Vs junto a estratos todavía requieren cotejo documental; el lector de figuras vectoriales no interpreta sus píxeles como cifras.
+
 ### Prospecciones
 
 **Proyecto → Prospecciones** carga localmente un informe PDF con texto o imágenes, o un TXT
@@ -554,7 +560,7 @@ de preparación, registros y `pasarela-module-build.json` son salidas internas.
 #### Edición de propiedades
 
 - Abre **Editor DWGPROPS**, selecciona una carpeta y espera la lectura de sus DWG (sin subcarpetas, hasta 500 archivos).
-- Requiere Windows y AutoCAD 2025, 2026 o 2027 con Core Console. AutoCAD 2026 reutiliza el conector compatible de 2025; 2025 y 2027 conservan sus conectores propios. El selector permite elegir la versión disponible; no usa COM, los dibujos abiertos del usuario ni ZWCAD.
+- Requiere Windows y AutoCAD 2025, 2026 o 2027 con Core Console. AutoCAD 2026 da prioridad a su conector propio y puede reutilizar el de 2025 si falta el de 2026. El selector permite elegir la versión disponible; no usa COM, los dibujos abiertos del usuario ni ZWCAD.
 - Selecciona un archivo para editarlo individualmente o varios para aplicar cambios comunes. El buscador y **Seleccionar visibles** permiten preparar un lote específico.
 - Los valores diferentes se indican como tales. Solo las propiedades marcadas se modifican; un valor vacío no equivale a eliminar. Puedes crear propiedades o marcar su eliminación.
 - Confirma la lista de planos y cambios antes de guardar. Se edita una copia temporal, se reabre para verificarla y se crea un respaldo en `SINCAL_Backups/<ejecución>` junto al original antes de reemplazarlo.
@@ -563,7 +569,7 @@ de preparación, registros y `pasarela-module-build.json` son salidas internas.
 - Los archivos cuyos valores ya coinciden se muestran como **Sin cambios**: se verifica que el original siga intacto, pero no se inicia CAD ni se crea un respaldo o se reescribe ese DWG innecesariamente.
 - Cancelar se atiende entre dibujos. El conector reabre cada archivo guardado, comprueba propiedades, formato DWG e inventario de entidades y señala que cerró las bases de datos. Un timeout anterior a esa confirmación nunca reemplaza el original. Los registros se consultan en el historial de ejecuciones de Home.
 - Las propiedades estándar de DWGPROPS y las propiedades personalizadas no marcadas se conservan. La actualización visual de los FIELD depende de la evaluación de campos del propio DWG al abrir o regenerar.
-- Prueba nativa optativa (usa únicamente copias temporales de fixtures del repositorio): define `SINCAL_TEST_NATIVE_DWGPROPS=1` y ejecuta `python -m pytest tests/test_dwgprops_native.py -q`. Requiere conectores compilados y firmados en `src/Sincal.DwgProps/bin/2025` y `2027`. La compilación del instalador los firma e incluye automáticamente. El SDK administrado de AutoCAD 2025 está admitido en AutoCAD 2026 según la [compatibilidad oficial de Autodesk](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Customization/files/GUID-A6C680F2-DE2E-418A-A182-E4884073338A.htm).
+- Prueba nativa optativa (usa únicamente copias temporales de fixtures del repositorio): define `SINCAL_TEST_NATIVE_DWGPROPS=1` y ejecuta `python -m pytest tests/test_dwgprops_native.py -q`. Requiere conectores compilados y firmados en `src/Sincal.DwgProps/bin/2025` y `2027`. Si se detecta el SDK de AutoCAD 2026, también se compila el conector de `2026`. La compilación del instalador los firma e incluye automáticamente. El SDK administrado de AutoCAD 2025 está admitido en AutoCAD 2026 según la [compatibilidad oficial de Autodesk](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-Customization/files/GUID-A6C680F2-DE2E-418A-A182-E4884073338A.htm).
 
 El repositorio de desarrollo puede ser privado. El canal público contiene únicamente recursos autorizados y binarios de release; no recibe fuentes Python/.NET ni secretos. Protege `main`, limita el acceso de escritura y conserva la revisión de los LISPs y scripts, ya que son código ejecutable.
 

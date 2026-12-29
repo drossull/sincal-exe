@@ -63,7 +63,7 @@ def test_editor_requires_confirmation_and_file_grants(tmp_path):
 
 
 @pytest.mark.skipif(not os.environ.get('SINCAL_TEST_EDITOR_FOLDER'), reason='Explicit native examples required; modifies copies only')
-@pytest.mark.parametrize('year', [2025, 2027])
+@pytest.mark.parametrize('year', [2025, 2026, 2027])
 def test_native_editor_preserves_fields_and_history(tmp_path, year):
     folder = Path(os.environ['SINCAL_TEST_EDITOR_FOLDER'])
     sources = [folder / f'ROS-B-ES-V05T17-{kind}-PIBAR-01-G.dwg' for kind in ('DD', 'PG')]
