@@ -4,6 +4,7 @@ import re
 
 from sincal.cad.stratigraphy import drawing_label
 from sincal.prospecciones import number
+from sincal.stratigraphy_hatches import HATCHES
 
 
 _USCS = r'(?:GW|GP|GM|GC|SW|SP|SM|SC|ML|CL|OL|MH|CH|OH|PT)'
@@ -51,7 +52,7 @@ def cylinder_scene(hole, annotation_scale):
         a, b = y(row.start), y(row.end)
         boundary = [ellipse(a, math.pi, 0), line([cx + rx, a], [cx + rx, b]),
                     ellipse(b), line([cx - rx, b], [cx - rx, a])]
-        materials = [row.material, *row.inclusions]
+        materials = [name for name in (row.material, *row.inclusions) if name in HATCHES]
         for material in materials:
             items.append(dict(kind='hatch', bounds=[cx-rx, a, cx+rx, b+ry],
                               boundary=boundary, material=material, color=8))

@@ -5,7 +5,7 @@ export async function renderStratigraphy(ctx){
   const {api,node,button,section,notify,job,project,changed,current}=ctx;
   const input=section('estratigrafia-informe','Estratigrafía');
   input.append(node('p','Carga el informe de mecánica de suelos y selecciona un sondaje. Se identifica el formato por sus tablas antes de insertar; la vista previa y el dibujo CAD usan el mismo formato.'));
-  input.append(node('p','Formatos: tablas resumen VISAN, informes individuales Puerto Octay y registros SPT de CDI. Puedes mantener hasta 10 informes en la sesión. Para informes de velocidades Vs usa Perfiles geofísicos. No se estiman cifras desde curvas; los escaneos sin texto todavía no son compatibles.','muted'));
+  input.append(node('p','Formatos: tablas resumen VISAN, informes individuales Puerto Octay, registros SPT de CDI y columnas de Geotecnia Chile. Puedes mantener hasta 10 informes en la sesión. Para informes de velocidades Vs usa Perfiles geofísicos. No se estiman cifras desde curvas; los escaneos sin texto todavía no son compatibles.','muted'));
   const output=section('estratigrafia-revision','Sondajes, vista previa y evidencia');
   let selected=project.stratigraphy?.report?.boreholes?.[0]?.key, includeTable=false, revision=0;
   let annotationScale={name:'1:100 (m) · referencia de vista previa',value:10};
@@ -50,7 +50,7 @@ export async function renderStratigraphy(ctx){
     const hole=report.boreholes.find(h=>h.key===selected);if(!hole)return;
     const checks=state.checks?.find(c=>c.key===hole.key);
     const format=checks?.format;
-    const cdi=format?.id==='cdi-spt-v1';
+    const cdi=format?.id==='cdi-spt-v1',geotecnia=format?.id==='geotecnia-chile-v1';
     output.append(node('p',`Formato identificado: ${format?.label||'No reconocido'}`,'badge'));
     if(format?.description)output.append(node('p',format.description,'muted'));
     if(hole.study_info&&Object.keys(hole.study_info).length)output.append(studyInformation(hole,node));
@@ -80,7 +80,7 @@ export async function renderStratigraphy(ctx){
       if(cdi){
         table(samples,['Desde m','Hasta m','Perforado m','Recuperado m','Recuperación %','Presión PSI','Pág.'],hole.drilling_records.map(r=>[r.start,r.end,r.drilled,r.recovered,r.recovery,r.pressure||'No publicado',r.page]));
         samples.append(node('p','Se conservan las filas de avance cero y los huecos de la tabla. No se convierten las longitudes de muestra SPT en recuperación.','muted'));
-      }else table(samples,['Muestra','Desde m','Hasta m','Método','Recuperado cm','Recuperación %','Descripción oficial','Pág.'],hole.samples.map(r=>[r.index,r.start,r.end,r.method,r.recovered,r.recovery,r.description||'No recuperada',r.page]));
+      }else if(geotecnia){samples.append(node('p','Recuperación no publicada. No se completa con cero ni se calcula desde fotografías.'));}else table(samples,['Muestra','Desde m','Hasta m','Método','Recuperado cm','Recuperación %','Descripción oficial','Pág.'],hole.samples.map(r=>[r.index,r.start,r.end,r.method,r.recovered,r.recovery,r.description||'No recuperada',r.page]));
       if(hole.water_depth)output.append(node('p',`Napa publicada: ${hole.water_depth} m · pág. ${hole.water_page}`));
     }else table(drilling,['Desde m','Hasta m','Perforado m','Recuperado m','Recuperación %','Descripción oficial','Pág.'],hole.intervals.map(r=>[r.start,r.end,r.drilled,r.recovered,r.recovery,r.description,r.page]));
     const choices=node('div',undefined,'strata-materials');drilling.append(choices);
@@ -96,7 +96,7 @@ export async function renderStratigraphy(ctx){
     if(cdi){
       table(tests,['Muestra publicada','Desde m','Hasta m','Long. muestra cm','N1','N2','N3','NSPT','Herramienta','Sistema','Pág.'],hole.tests.map(r=>[r.sample_number,r.start,r.end,r.sample_length,r.n1,r.n2,r.n3,r.nspt,r.tool,r.mechanism,r.page]));
       tests.append(node('p','NSPT corresponde a la última columna publicada, sin recalcular. R y 50R/59R se conservan literalmente. La longitud de muestra (cm) no es la recuperación (m) de la tabla superior.','muted'));
-    }else table(tests,['N.º','Desde m','Hasta m','Hincado m','Recuperado (unidad)','N1','N2','N3','NSPT / NF','Pág.'],hole.tests.map(r=>[r.index,r.start,r.end,r.driven||'—',r.recovered+' '+(r.recovered_unit||'m'),r.n1,r.n2,r.n3,r.nspt,r.page]));
+    }else table(tests,['N.º','Desde m','Hasta m','Hincado m','Recuperado (unidad)','N1','N2','N3','NSPT / NF','Pág.'],hole.tests.map(r=>[r.index,r.start,r.end,r.driven||'—',r.recovered?r.recovered+' '+(r.recovered_unit||'m'):'No publicado',r.n1,r.n2,r.n3,r.nspt,r.page]));
     const vs=node('details');vs.append(node('summary','Vs por tramo — valores y rangos de la figura'));output.append(vs);
     if(hole.vs_bands?.length){
       table(vs,['Desde m','Hasta m','Vs m/s (figura)','Pág. figura','Tabla de profundidades'],hole.vs_bands.map(r=>[r.start,r.end,r.low===r.high?r.low:`${r.low} - ${r.high}`,r.page,`${r.profile} · pág. ${r.table_page}`]));
@@ -133,7 +133,7 @@ export async function renderStratigraphy(ctx){
   },true));
   input.append(button('Guardar reconocimiento',()=>{
     if(!project.stratigraphy?.report)throw Error('Carga un informe primero.');
-    const blob=new Blob([JSON.stringify({schema:'sincal-stratigraphy-2',reports:[project.stratigraphy.report,...(project.stratigraphy.library||[])],output_mode:outputMode()},null,2)],{type:'application/json'});
+    const blob=new Blob([JSON.stringify({schema:'sincal-stratigraphy-2',reports:[project.stratigraphy.report,...(project.stratigraphy.library||[])],output_mode:outputMode(),...(project.prospecciones?.report?{geophysics:project.prospecciones.report}:{})},null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='estratigrafia-sincal.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }));
   input.append(node('p','Los informes y reconocimientos guardados se incorporan desde Proyecto.'));

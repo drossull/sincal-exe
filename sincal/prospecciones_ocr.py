@@ -42,8 +42,8 @@ def contexts(pages):
 
 
 def identify(profile, context):
-    if profile.source_format == 'geoiberica-remi-v1':
-        return  # Native table carries its own explicit profile and orientation.
+    if profile.source_format in ('geoiberica-remi-v1', 'summary-vs-v1'):
+        return  # Native table carries its own explicit profile identifier.
     structure, section, arrangement = context
     profile.context = ' · '.join(x for x in (structure, f'Perfil {section}' if section else '') if x)
     if arrangement:

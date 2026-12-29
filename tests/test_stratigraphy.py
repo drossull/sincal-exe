@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from sincal.stratigraphy import (Borehole, Interval, Spt, VsBand, StratigraphyReport,
-                                 material, parse_pages, read_report)
+                                 material, parse_pages, parse_spt, read_report)
 from sincal.cad.stratigraphy import stratigraphy_scene, build_stratigraphy_lisp, drawing_label, mtext_label
 from sincal.prospecciones_ocr import ImportCancelled
 from sincal.web.services import Services
@@ -55,6 +55,75 @@ def test_continuation_and_sondaje_identity_not_water_caption():
     assert len(r.boreholes[0].intervals) == 6
     assert r.boreholes[0].intervals[-1].description.endswith('Color gris.')
     assert len(r.boreholes[1].tests) == 2
+
+
+def test_compound_sondajes_keep_their_intervals_and_spt_separate():
+    names = ['S-34-25', 'S-34', 'S-34/35', 'S-35', 'S-7']
+    pages = []
+    for section, name in enumerate(names, 1):
+        pages.extend([
+            f'“SONDAJE GEOTECNICO, {name}”',
+            f'3.{section}.- SONDAJE {name}\n' + PAGES[1],
+            PAGES[2].replace('S-40', name).replace('16 27', f'16 {26 + section}'),
+        ])
+    result = parse_pages(pages)
+    assert [hole.name for hole in result.boreholes] == names
+    for index, hole in enumerate(result.boreholes):
+        assert len(hole.intervals) == 5
+        assert {row.page for row in hole.intervals} == {index * 3 + 2}
+        assert len(hole.tests) == 2
+        assert {row.page for row in hole.tests} == {index * 3 + 3}
+        assert hole.tests[0].nspt == str(27 + index)
+        assert not hole.errors()
+
+
+@pytest.mark.parametrize('heading, name', [
+    ('3.2.- SONDAJE S-34-25', 'S-34-25'),
+    ('3.3.- SONDAJE S-34/35', 'S-34/35'),
+    ('4.12. - Sondaje “s – 34 / 35”', 'S-34/35'),
+    ('«SONDAJE GEOTÉCNICO, S-34-25»', 'S-34-25'),
+])
+def test_numbered_and_geotechnical_sondaje_headings(heading, name):
+    result = parse_pages([heading, PAGES[1], PAGES[2]])
+    assert [hole.name for hole in result.boreholes] == [name]
+
+
+@pytest.mark.parametrize('caption', [
+    '3.2.- Sondaje S-34/35 05 – 24',
+    '3.2.- Sondaje S-34-25 ........ 44',
+    'Según 3.2.- SONDAJE S-34/35',
+    '- SONDAJE GEOTECNICO, S-34/35',
+    'SONDAJE GEOTECNICO, S-34, S-35 y S-7',
+    'CONTROL DE NIVEL SONDAJE S-35',
+])
+def test_indexes_lists_and_references_do_not_change_sondaje(caption):
+    assert not parse_pages([caption, PAGES[1], PAGES[2]]).boreholes
+    result = parse_pages([PAGES[0], PAGES[1], caption, PAGES[2]])
+    assert [hole.name for hole in result.boreholes] == ['S-40']
+    assert len(result.boreholes[0].intervals) == 5
+    assert len(result.boreholes[0].tests) == 2
+
+
+@pytest.mark.parametrize('date, row', [
+    ('30-11-2024', '18 30,50 30,50 0,00 0,00 50+ R:N1'),
+    ('19-11-2024', '8 13,55 13,55 0,00 0,00 50+ R:N1'),
+    ('01-12-2024', '1 1,05 1,50 0,45 0,25 7 11 16 27'),
+])
+def test_spt_date_column_preserves_the_complete_record(date, row):
+    assert parse_spt(f'{date} {row}', 52) == parse_spt(row, 52)
+    result = parse_pages([PAGES[0], 'Tabla N°4: Ensayos de Penetración estándar (SPT)\n'
+                          + f'{date} {row}'])
+    assert result.boreholes[0].tests == [parse_spt(row, 2)]
+
+
+@pytest.mark.parametrize('line', [
+    '30-11-2024',
+    '30-11-2024 18 30,50 30,50 0,00 0,00 descripción',
+    '30-13-2024 18 30,50 30,50 0,00 0,00 50+ R:N1',
+    'Fecha 30-11-2024 18 30,50 30,50 0,00 0,00 50+ R:N1',
+])
+def test_spt_date_does_not_accept_non_records(line):
+    assert parse_spt(line, 52) is None
 
 
 def test_scene_shared_depth_and_no_fake_zero_recovery_at_refusal():
